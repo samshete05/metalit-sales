@@ -1,0 +1,67 @@
+@import 'tailwindcss';
+@import '@fontsource-variable/inter';
+
+:root {
+  --primary: #b8420f;
+  --primary-hover: #96340b;
+  --primary-soft: #fbeee7;
+  --sidebar: #1f1b18;
+  --sidebar-text: #ede6df;
+  --background: #faf8f5;
+  --card: #ffffff;
+  --border: #e7e1da;
+  --foreground: #231f1c;
+  --muted-foreground: #6b625a;
+  --success: #256b45;
+  --success-soft: #e6f3eb;
+  --warning: #8a5a00;
+  --warning-soft: #fdf1d7;
+  --info: #245b91;
+  --info-soft: #e7f0f8;
+  --danger: #a3123f;
+  --danger-soft: #fbe8ee;
+  --radius: 8px;
+}
+
+@theme inline {
+  --font-sans: 'Inter Variable', system-ui, sans-serif;
+  --color-primary: var(--primary);
+  --color-primary-hover: var(--primary-hover);
+  --color-primary-soft: var(--primary-soft);
+  --color-sidebar: var(--sidebar);
+  --color-sidebar-text: var(--sidebar-text);
+  --color-background: var(--background);
+  --color-card: var(--card);
+  --color-border: var(--border);
+  --color-foreground: var(--foreground);
+  --color-muted-foreground: var(--muted-foreground);
+  --color-success: var(--success);
+  --color-success-soft: var(--success-soft);
+  --color-warning: var(--warning);
+  --color-warning-soft: var(--warning-soft);
+  --color-info: var(--info);
+  --color-info-soft: var(--info-soft);
+  --color-danger: var(--danger);
+  --color-danger-soft: var(--danger-soft);
+  --radius-md: var(--radius);
+}
+
+@layer base {
+  * { @apply border-border; }
+  body { @apply bg-background text-foreground font-sans text-sm antialiased; }
+  h1 { @apply text-2xl font-semibold tracking-tight; }
+  h2 { @apply text-base font-semibold; }
+  button:not(:disabled), [role='button'], select, summary { cursor: pointer; }
+  :focus-visible { outline: 2px solid var(--primary); outline-offset: 2px; }
+  a.link { @apply text-primary underline underline-offset-2 hover:text-primary-hover; }
+}
+
+@media (prefers-reduced-motion: reduce) {
+  *, ::before, ::after { animation-duration: 0.01ms !important; transition-duration: 0.01ms !important; }
+}
+
+@media print {
+  .no-print { display: none !important; }
+  body { background: white; }
+  main { padding: 0 !important; }
+}
