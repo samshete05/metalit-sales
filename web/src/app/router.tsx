@@ -3,7 +3,7 @@ import { createBrowserRouter, Link, Navigate, Outlet, useLocation } from 'react-
 import { Empty, Loading, Problem } from '@/components/shared/states'
 import { Button } from '@/components/ui/button'
 import { useAuth, useUser } from '@/features/auth/auth'
-import { LoginPage, ResetPage } from '@/features/auth/pages'
+import { LoginPage, ResetPage, SetPasswordPage } from '@/features/auth/pages'
 import { canOpen } from '@/lib/roles'
 import { Layout } from './Layout'
 
@@ -32,6 +32,7 @@ const page = (load: () => Promise<{ default: ComponentType }>) => {
 export const router = createBrowserRouter([
   { path: '/login', element: <LoginPage />, errorElement: <Crash /> },
   { path: '/reset-password', element: <ResetPage /> },
+  { path: '/set-password', element: <SetPasswordPage /> },
   {
     element: <Protected />, errorElement: <Crash />,
     children: [{

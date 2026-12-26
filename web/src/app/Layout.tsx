@@ -1,5 +1,5 @@
 import { useQuery } from '@tanstack/react-query'
-import { Bell, ChevronsLeft, ChevronsRight, LogOut, Menu as MenuIcon, Plus, RotateCcw, Search as SearchIcon, UserCog } from 'lucide-react'
+import { Bell, ChevronsLeft, ChevronsRight, KeyRound, LogOut, Menu as MenuIcon, Plus, RotateCcw, Search as SearchIcon, UserCog } from 'lucide-react'
 import { Tooltip } from 'radix-ui'
 import { Suspense, useEffect, useRef, useState } from 'react'
 import { Link, NavLink, Outlet, useLocation, useNavigate } from 'react-router'
@@ -13,7 +13,7 @@ import { Menu, MenuContent, MenuItem, MenuLabel, MenuLine, MenuTrigger } from '@
 import { useAuth, useUser } from '@/features/auth/auth'
 import { useNotices, useSummary } from '@/features/home/api'
 import { api } from '@/lib/apiClient'
-import { isLive } from '@/lib/config'
+import { isConnected, sourceOf } from '@/lib/config'
 import { useAction } from '@/lib/hooks'
 import { canOpen, nav, settingsItem, type NavItem } from '@/lib/roles'
 import { cn, dateTime } from '@/lib/utils'
@@ -133,7 +133,7 @@ function UserMenu() {
   const { signOut, switchRole } = useAuth()
   const user = useUser()
   const go = useNavigate()
-  const change = (role: Role) => void switchRole(role).then(() => go('/'), (e: Error) => toast.error(e.message))
+  const change = (role: Role) => void switchRole?.(role).then(() => go('/'), (e: Error) => toast.error(e.message))
   const reset = () => void api.post('/dev/reset').then(() => location.assign('/'))
   return (
     <Menu>
@@ -147,11 +147,12 @@ function UserMenu() {
         {import.meta.env.DEV && (
           <>
             <MenuLine /><MenuLabel>Development only</MenuLabel>
-            {(Object.keys(roleNames) as Role[]).filter((r) => r !== user.role).map((r) => <MenuItem key={r} onSelect={() => change(r)}><UserCog /> Switch to {roleNames[r]}</MenuItem>)}
+            {switchRole && (Object.keys(roleNames) as Role[]).filter((r) => r !== user.role).map((r) => <MenuItem key={r} onSelect={() => change(r)}><UserCog /> Switch to {roleNames[r]}</MenuItem>)}
             <MenuItem onSelect={reset}><RotateCcw /> Reset simulated data</MenuItem>
           </>
         )}
         <MenuLine />
+        {isConnected && <MenuItem onSelect={() => void go('/set-password')}><KeyRound /> Change password</MenuItem>}
         <MenuItem onSelect={signOut}><LogOut /> Log out</MenuItem>
       </MenuContent>
     </Menu>
@@ -166,6 +167,7 @@ export function Layout() {
   const [find, setFind] = useState(false)
   useEffect(() => { localStorage.setItem('metalit-sales:small', small ? '1' : '0') }, [small])
   useEffect(() => { window.scrollTo(0, 0) }, [pathname])
+  const source = sourceOf(pathname)
   const title = [...nav.flatMap((g) => g.items), settingsItem].find((i) => i.path !== '/' && pathname.startsWith(i.path))?.label ?? (pathname.startsWith('/quotes') ? 'Quotes' : 'Home')
   return (
     <Tooltip.Provider delayDuration={200}>
@@ -178,7 +180,7 @@ export function Layout() {
           <Button variant="ghost" size="icon" className="lg:hidden" aria-label="Open menu" onClick={() => setOpen(true)}><MenuIcon /></Button>
           <Button variant="ghost" size="icon" className="hidden lg:inline-flex" aria-label={small ? 'Show menu names' : 'Hide menu names'} onClick={() => setSmall(!small)}>{small ? <ChevronsRight /> : <ChevronsLeft />}</Button>
           <span className="truncate font-medium">{title}</span>
-          <Badge tone={isLive ? 'success' : 'info'} className="shrink-0">{isLive ? 'Live research' : 'Demo data'}</Badge>
+          <Badge tone={source === 'demo' ? 'info' : 'success'} className="shrink-0">{source === 'demo' ? 'Demo data' : 'Live research'}</Badge>
           <div className="mx-auto hidden w-full max-w-md px-3 md:block"><Find /></div>
           <div className="ml-auto flex items-center gap-1 md:ml-0">
             <Button variant="ghost" size="icon" className="md:hidden" aria-label="Search saved records" onClick={() => setFind(true)}><SearchIcon /></Button>
