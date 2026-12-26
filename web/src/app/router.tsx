@@ -4,6 +4,7 @@ import { Empty, Loading, Problem } from '@/components/shared/states'
 import { Button } from '@/components/ui/button'
 import { useAuth, useUser } from '@/features/auth/auth'
 import { LoginPage, ResetPage, SetPasswordPage } from '@/features/auth/pages'
+import { isConnected } from '@/lib/config'
 import { canOpen } from '@/lib/roles'
 import { Layout } from './Layout'
 
@@ -38,7 +39,7 @@ export const router = createBrowserRouter([
     children: [{
       element: <RoleGate />, errorElement: <Crash />,
       children: [
-        { path: '/', element: page(() => import('@/features/home/HomePage')) },
+        { path: '/', element: page(() => (isConnected ? import('@/features/backend/HomePage') : import('@/features/home/HomePage'))) },
         { path: '/research', element: page(() => import('@/features/research/ResearchPage')) },
         { path: '/research/:id', element: page(() => import('@/features/research/SearchPage')) },
         { path: '/review', element: page(() => import('@/features/review/ReviewPage')) },

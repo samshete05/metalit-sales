@@ -51,7 +51,7 @@ function Sidebar({ small = false, onOpen }: { small?: boolean; onOpen?: () => vo
   const { role } = useUser()
   const badges = useSummary().data?.badges
   const show = (items: NavItem[]) => items.filter((i) => i.roles.includes(role))
-  const item = (i: NavItem) => <li key={i.path}><Item item={i} small={small} onOpen={onOpen} count={(i.badge && badges?.[i.badge]) || 0} /></li>
+  const item = (i: NavItem) => <li key={i.path}><Item item={i} small={small} onOpen={onOpen} count={(!isConnected && i.badge && badges?.[i.badge]) || 0} /></li>
   return (
     <nav aria-label="Main menu" className="flex h-full flex-col gap-4 overflow-y-auto p-3 text-sidebar-text">
       <Link to="/" onClick={onOpen} className={cn('flex h-9 items-center gap-2.5 px-1.5 font-semibold text-white outline-sidebar-text', small && 'justify-center')}>
@@ -180,12 +180,13 @@ export function Layout() {
           <Button variant="ghost" size="icon" className="lg:hidden" aria-label="Open menu" onClick={() => setOpen(true)}><MenuIcon /></Button>
           <Button variant="ghost" size="icon" className="hidden lg:inline-flex" aria-label={small ? 'Show menu names' : 'Hide menu names'} onClick={() => setSmall(!small)}>{small ? <ChevronsRight /> : <ChevronsLeft />}</Button>
           <span className="truncate font-medium">{title}</span>
-          <Badge tone={source === 'demo' ? 'info' : 'success'} className="shrink-0">{source === 'demo' ? 'Demo data' : 'Live research'}</Badge>
-          <div className="mx-auto hidden w-full max-w-md px-3 md:block"><Find /></div>
-          <div className="ml-auto flex items-center gap-1 md:ml-0">
-            <Button variant="ghost" size="icon" className="md:hidden" aria-label="Search saved records" onClick={() => setFind(true)}><SearchIcon /></Button>
+          <Badge tone={source === 'demo' ? 'info' : 'success'} className="shrink-0">{{ backend: 'Real data', engine: 'Live research', demo: 'Demo data' }[source]}</Badge>
+          {/* Search and notifications know only demo data, so they stay hidden beside real data. */}
+          {!isConnected && <div className="mx-auto hidden w-full max-w-md px-3 md:block"><Find /></div>}
+          <div className={cn('ml-auto flex items-center gap-1', !isConnected && 'md:ml-0')}>
+            {!isConnected && <Button variant="ghost" size="icon" className="md:hidden" aria-label="Search saved records" onClick={() => setFind(true)}><SearchIcon /></Button>}
             {role !== 'support' && <Button variant="primary" asChild className="max-sm:hidden"><Link to="/research"><Plus aria-hidden /> New search</Link></Button>}
-            <Notices /><UserMenu />
+            {!isConnected && <Notices />}<UserMenu />
           </div>
         </header>
         <main id="content" tabIndex={-1} className="mx-auto w-full min-w-0 max-w-[1400px] flex-1 p-4 outline-none sm:p-6"><Suspense fallback={<Loading />}><Outlet /></Suspense></main>

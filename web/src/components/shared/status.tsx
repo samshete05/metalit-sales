@@ -15,11 +15,18 @@ const map: Record<string, [string, Tone]> = {
   unpaid: ['Unpaid', 'danger'], partly_paid: ['Partly paid', 'warning'], paid: ['Paid', 'success'],
   low: ['Low', 'neutral'], normal: ['Normal', 'info'], high: ['High', 'danger'], open: ['Open', 'warning'], closed: ['Closed', 'neutral'],
   not_interested: ['Not interested', 'danger'],
+  // Names that the real backend uses
+  qualified: ['Qualified', 'info'], in_discussion: ['In discussion', 'warning'], medium: ['Medium', 'info'], hot: ['Hot', 'danger'],
+  warm: ['Warm', 'warning'], cold: ['Cold', 'neutral'], unscored: ['Not scored', 'neutral'], pending_approval: ['Waiting for approval', 'warning'],
 }
-export const words = (value: string) => map[value]?.[0] ?? value
+const find = (value: string) => map[value] ?? map[value.toLowerCase()]
+/** Turns "IN_DISCUSSION" into "In discussion", also for a value that is not in the list. */
+export const words = (value: string) => {
+  const text = value.toLowerCase().replaceAll('_', ' ')
+  return find(value)?.[0] ?? text.charAt(0).toUpperCase() + text.slice(1)
+}
 export function Status({ value }: { value: string }) {
-  const [label, tone] = map[value] ?? [value, 'neutral']
-  return <Badge tone={tone}>{label}</Badge>
+  return <Badge tone={find(value)?.[1] ?? 'neutral'}>{words(value)}</Badge>
 }
 export const Score = ({ value }: { value: number }) => (
   <Badge tone={value >= 70 ? 'success' : value >= 50 ? 'warning' : 'neutral'} className="min-w-9 justify-center tabular-nums">{value}</Badge>

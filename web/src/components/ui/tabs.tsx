@@ -10,7 +10,7 @@ export function Tabs({ value, onChange, items, children }: {
 }) {
   return (
     <T.Root value={value} onValueChange={onChange}>
-      <T.List className="mb-4 flex gap-1 overflow-x-auto border-b">
+      <T.List className="mb-4 flex gap-1 overflow-x-auto overflow-y-hidden border-b">
         {items.map((i) => (
           <T.Trigger
             key={i.value} value={i.value}
