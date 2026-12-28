@@ -1,10 +1,10 @@
 import { lazy, type ComponentType } from 'react'
-import { createBrowserRouter, Link, Navigate, Outlet, useLocation } from 'react-router'
+import { createBrowserRouter, Link, Navigate, Outlet, useLocation, useParams } from 'react-router'
 import { Empty, Loading, Problem } from '@/components/shared/states'
 import { Button } from '@/components/ui/button'
 import { useAuth, useUser } from '@/features/auth/auth'
 import { LoginPage, ResetPage, SetPasswordPage } from '@/features/auth/pages'
-import { isConnected } from '@/lib/config'
+import { isConnected, isRealId } from '@/lib/config'
 import { canOpen } from '@/lib/roles'
 import { Layout } from './Layout'
 
@@ -30,6 +30,14 @@ const page = (load: () => Promise<{ default: ComponentType }>) => {
   return <Page />
 }
 
+const DemoLead = lazy(() => import('@/features/leads/LeadPage'))
+const RealLead = lazy(() => import('@/features/backend/LeadPage'))
+/** Demo pages such as Inbox still link to demo leads, so the id decides which page opens. */
+function AnyLead() {
+  const { id = '' } = useParams()
+  return isConnected && isRealId(id) ? <RealLead key={id} /> : <DemoLead />
+}
+
 export const router = createBrowserRouter([
   { path: '/login', element: <LoginPage />, errorElement: <Crash /> },
   { path: '/reset-password', element: <ResetPage /> },
@@ -43,8 +51,8 @@ export const router = createBrowserRouter([
         { path: '/research', element: page(() => import('@/features/research/ResearchPage')) },
         { path: '/research/:id', element: page(() => import('@/features/research/SearchPage')) },
         { path: '/review', element: page(() => import('@/features/review/ReviewPage')) },
-        { path: '/leads', element: page(() => import('@/features/leads/LeadsPage')) },
-        { path: '/leads/:id', element: page(() => import('@/features/leads/LeadPage')) },
+        { path: '/leads', element: page(() => (isConnected ? import('@/features/backend/LeadsPage') : import('@/features/leads/LeadsPage'))) },
+        { path: '/leads/:id', element: <AnyLead /> },
         { path: '/events', element: page(() => import('@/features/events/EventsPage')) },
         { path: '/events/:id', element: page(() => import('@/features/events/EventPage')) },
         { path: '/outreach', element: page(() => import('@/features/outreach/OutreachPage')) },

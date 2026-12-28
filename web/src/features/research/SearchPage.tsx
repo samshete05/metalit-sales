@@ -7,6 +7,7 @@ import { Empty, Load, Problem } from '@/components/shared/states'
 import { Score, Status } from '@/components/shared/status'
 import { Button } from '@/components/ui/button'
 import { Card } from '@/components/ui/card'
+import { isConnected } from '@/lib/config'
 import { cn, dateTime } from '@/lib/utils'
 import type { ResearchRecord, Search } from '@/types/domain'
 import { useResults, useSearch, useStart, useStop } from './api'
@@ -58,7 +59,7 @@ function Results({ search: s }: { search: Search }) {
       {(rows) => (
         <>
           <h2 className="mb-1">Ranked results</h2>
-          {rows.length > 0 && <p className="mb-3 text-muted-foreground">Saved to {s.kind === 'hotel' ? 'Leads' : 'Events and magazines'}. Open one to see its proof and contacts.</p>}
+          {rows.length > 0 && <p className="mb-3 text-muted-foreground">{isConnected ? 'These are not saved to the backend yet, because its imports are switched off.' : `Saved to ${s.kind === 'hotel' ? 'Leads' : 'Events and magazines'}.`} Open one to see its proof and contacts.</p>}
           <DataTable label="Results" name={(r) => r.name} rows={rows} columns={columns[s.kind]} empty={<Empty title="Nothing suitable was found" text="Try another city, or remove a filter." action={<Button asChild><Link to="/research">Change the search</Link></Button>} />} />
         </>
       )}

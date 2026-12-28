@@ -10,7 +10,7 @@ import { cn } from '@/lib/utils'
 
 export type Column<T> = ColumnDef<T, any> // eslint-disable-line @typescript-eslint/no-explicit-any
 
-export function DataTable<T extends { id: string }>({ rows, columns, sort, label, name, selected, onSelect, empty }: {
+export function DataTable<T extends { id: string }>({ rows, columns, sort, label, name, selected, onSelect, empty, pageSize = 10 }: {
   rows: T[]
   columns: Column<T>[]
   sort?: SortingState
@@ -20,6 +20,7 @@ export function DataTable<T extends { id: string }>({ rows, columns, sort, label
   selected?: string[]
   onSelect?: (ids: string[]) => void
   empty: ReactNode
+  pageSize?: number
 }) {
   const [sorting, setSorting] = useState<SortingState>(sort ?? [])
   const all = useMemo<Column<T>[]>(
@@ -43,7 +44,7 @@ export function DataTable<T extends { id: string }>({ rows, columns, sort, label
     data: rows, columns: all, state: { sorting, rowSelection }, getRowId: (r) => r.id, onSortingChange: setSorting,
     onRowSelectionChange: (u) => onSelect?.(Object.entries(typeof u === 'function' ? u(rowSelection) : u).filter(([, v]) => v).map(([k]) => k)),
     getCoreRowModel: getCoreRowModel(), getSortedRowModel: getSortedRowModel(), getPaginationRowModel: getPaginationRowModel(),
-    initialState: { pagination: { pageSize: 10 } }, autoResetPageIndex: false,
+    initialState: { pagination: { pageSize } }, autoResetPageIndex: false,
   })
   const pages = table.getPageCount()
   const page = Math.min(table.getState().pagination.pageIndex, Math.max(0, pages - 1))

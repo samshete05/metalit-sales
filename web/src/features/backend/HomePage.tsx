@@ -1,3 +1,5 @@
+import type { ReactNode } from 'react'
+import { Link } from 'react-router'
 import { PageHead } from '@/components/shared/page'
 import { Empty, Load } from '@/components/shared/states'
 import { Score, Status, words } from '@/components/shared/status'
@@ -6,9 +8,10 @@ import { useUser } from '@/features/auth/auth'
 import { dateTime } from '@/lib/utils'
 import { usePending, useRanked, useSummary } from './api'
 
-const Tile = ({ label, value }: { label: string; value: number }) => (
-  <Card className="p-4"><p className="text-2xl font-semibold tabular-nums">{value.toLocaleString('en-IN')}</p><p className="text-muted-foreground">{label}</p></Card>
-)
+function Tile({ label, value, to }: { label: string; value: number; to?: string }) {
+  const body: ReactNode = <><p className="text-2xl font-semibold tabular-nums">{value.toLocaleString('en-IN')}</p><p className="text-muted-foreground">{label}</p></>
+  return to ? <Link to={to} className="rounded-md border bg-card p-4 hover:border-primary">{body}</Link> : <Card className="p-4">{body}</Card>
+}
 
 const ORDER = ['NEW', 'QUALIFIED', 'CONTACTED', 'IN_DISCUSSION', 'WON', 'LOST']
 function Bars({ title, values, none }: { title: string; values: Record<string, number>; none: string }) {
@@ -34,14 +37,16 @@ function Bars({ title, values, none }: { title: string; values: Record<string, n
 
 function Ranked() {
   return (
-    <Panel title="Best leads">
+    <Panel title="Best leads" action={<Link className="link" to="/leads">All leads</Link>}>
       <Load query={useRanked()}>
         {(rows) => rows.length ? (
           <ol className="divide-y">
             {rows.map((r) => (
-              <li key={r.id} className="flex items-center justify-between gap-3 py-2.5">
+              <li key={r.id}>
+                <Link to={`/leads/${r.id}`} className="flex items-center justify-between gap-3 py-2.5 hover:text-primary">
                   <span className="min-w-0"><span className="block truncate font-medium">{r.organization?.name ?? 'Name not found'}</span><span className="text-[13px] text-muted-foreground">{[r.organization?.city, r.organization?.type && words(r.organization.type)].filter(Boolean).join(', ')}</span></span>
                   <span className="flex shrink-0 items-center gap-2"><Status value={r.status} />{r.score != null && <Score value={r.score} />}</span>
+                </Link>
               </li>
             ))}
           </ol>
@@ -59,7 +64,7 @@ function Pending() {
           <ul className="divide-y">
             {rows.map((r) => (
               <li key={r.id} className="py-2.5">
-                <p className="font-medium">{r.subject || 'No subject'}</p>
+                {r.leadId ? <Link className="font-medium hover:text-primary" to={`/leads/${r.leadId}`}>{r.subject || 'No subject'}</Link> : <p className="font-medium">{r.subject || 'No subject'}</p>}
                 {r.submittedAt && <p className="text-[13px] text-muted-foreground">Sent for review {dateTime(r.submittedAt)}</p>}
               </li>
             ))}
@@ -80,7 +85,7 @@ export default function BackendHomePage() {
         {({ data: s, meta }) => (
           <div className="space-y-5">
             <div className="grid grid-cols-2 gap-3 lg:grid-cols-4">
-              <Tile label="Leads" value={s.leads} /><Tile label="Organisations" value={s.organizations} />
+              <Tile label="Leads" value={s.leads} to="/leads" /><Tile label="Organisations" value={s.organizations} />
               <Tile label="Contacts" value={s.contacts} /><Tile label="Emails to approve" value={s.pendingApprovals} />
             </div>
             {meta?.sendingEnabled === false && <p className="text-muted-foreground">Email sending is switched off in the backend.</p>}
