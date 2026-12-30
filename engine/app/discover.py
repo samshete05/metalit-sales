@@ -71,7 +71,7 @@ async def find_hotels(client: httpx.AsyncClient, text: str, city: str | None) ->
 
 async def web_search(client: httpx.AsyncClient, text: str, city: str | None) -> list[Candidate]:
     if not settings.brave_key:
-        raise EngineError("BRAVE_SEARCH_KEY is missing. Add it to engine/.env and restart the engine.")
+        raise EngineError("Event and magazine search is not switched on yet. It needs BRAVE_SEARCH_KEY in engine/.env. Hotel search works without it.")
     store.spend("brave")
     r = await client.get(
         BRAVE_URL,
@@ -90,6 +90,8 @@ def queries(kind: str, query: str, interpretation: str, cities: list[str], prope
             ("luxury hospitality magazine India advertise contact", None),
             ("hotel design architecture magazine India media kit advertise", None),
             ("home decor outdoor living magazine India advertise with us", None),
+            ("in-room hotel guest magazine India publisher advertise", None),
+            (f"new luxury lifestyle magazine launch India {date.today().year} advertise", None),
         ]
     if kind == "event":
         this = date.today()
@@ -98,6 +100,7 @@ def queries(kind: str, query: str, interpretation: str, cities: list[str], prope
             q for c in cities for q in (
                 (f"hospitality hotel exhibition {c} {years} exhibitors book stall", c),
                 (f"home decor outdoor living expo {c} {years} exhibitors", c),
+                (f"luxury lifestyle pop-up exhibition {c} {years} participate stall", c),
             )
         ]
     if interpretation == "name":
@@ -106,12 +109,20 @@ def queries(kind: str, query: str, interpretation: str, cities: list[str], prope
     return [q for c in cities for q in ((f"{first} in {c}, India", c), (f"hotel with garden or bonfire in {c}, India", c))]
 
 
-async def discover(client, kind, query, interpretation, cities, property_type) -> list[Candidate]:
+async def discover(client, kind, query, interpretation, cities, property_type, notes: list[str] | None = None) -> list[Candidate]:
     find = find_hotels if kind == "hotel" else web_search
     seen: set[str] = set()
     out: list[Candidate] = []
     for text, city in queries(kind, query, interpretation, cities, property_type):
-        for c in await find(client, text, city):
+        try:
+            rows = await find(client, text, city)
+        except (EngineError, httpx.HTTPError) as e:
+            if not out or notes is None:
+                raise
+            # Keep what the earlier questions found, such as when the daily limit ends halfway.
+            notes.append(f"Not every city was searched. {e if isinstance(e, EngineError) else 'The search service did not answer.'}")
+            break
+        for c in rows:
             if kind != "hotel" and not is_official(c.website):
                 continue
             # Hotel chains share a domain, so hotels compare the full address as well.

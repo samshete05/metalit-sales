@@ -29,6 +29,12 @@ export function SourceLink({ url, label = 'Open source' }: { url: string | null;
   )
 }
 
+/** How far the engine's code could check a contact. It never means that a person confirmed it. */
+export const contactFound = (c?: Contact) => (!c ? 'not_found' : { verified: 'on_website', likely: 'email_not_checked', unverified: 'needs_check' }[c.status])
+/** Whose contact it is. Hotel groups show many hotels on one page. */
+export const contactOwner = (c: Contact) => ({ hotel: 'of_hotel', group: 'of_group' }[c.belongsTo as string] ?? 'hotel_not_checked')
+const factFound = (f: Fact) => (f.status !== 'confirmed' ? f.status : f.sourceUrl ? 'on_website' : 'metalit_list')
+
 export const Proof = ({ facts }: { facts: Fact[] }) => (
   <Panel title="Proof">
     <ul className="divide-y">
@@ -36,7 +42,7 @@ export const Proof = ({ facts }: { facts: Fact[] }) => (
         <li key={f.key} className="py-3 first:pt-0 last:pb-0">
           <div className="flex flex-wrap items-center justify-between gap-2">
             <p><span className="text-muted-foreground">{f.label}:</span> <span className="font-medium">{showValue(f)}</span></p>
-            <Status value={f.status} />
+            <Status value={factFound(f)} />
           </div>
           {f.sourceSentence && <blockquote className="mt-1.5 border-l-2 pl-3">{f.sourceSentence}</blockquote>}
           {f.problem && <p className="mt-1.5 text-warning">{f.problem}</p>}
@@ -53,30 +59,30 @@ export const ScoreCard = ({ record }: { record: ResearchRecord }) => (
   <Panel title="Why this score" action={<span className="text-lg font-semibold tabular-nums">{record.score} / 100</span>}>
     <ul className="space-y-2">
       {record.scoreReasons.map((s) => (
-        <li key={s.label} className="flex items-center justify-between gap-3">
-          <span className={s.points ? '' : 'text-muted-foreground'}>{s.label}</span>
-          <span className="tabular-nums text-muted-foreground"><b className={s.points ? 'text-foreground' : 'font-normal'}>{s.points}</b> of {s.max}</span>
+        <li key={s.label}>
+          <div className="flex items-center justify-between gap-3">
+            <span className={s.points ? '' : 'text-muted-foreground'}>{s.label}</span>
+            <span className="shrink-0 tabular-nums text-muted-foreground"><b className={s.points ? 'text-foreground' : 'font-normal'}>{s.points}</b> of {s.max}</span>
+          </div>
+          {s.why && <p className="text-[13px] break-words text-muted-foreground">{s.why} <SourceLink url={s.sourceUrl ?? null} label="Page" /></p>}
         </li>
       ))}
     </ul>
   </Panel>
 )
 
-export const Contacts = ({ contacts }: { contacts: Contact[] }) => (
+export const Contacts = ({ contacts, showOwner = false }: { contacts: Contact[]; showOwner?: boolean }) => (
   <Panel title="Contacts">
     {contacts.length ? (
       <ul className="divide-y">
         {contacts.map((c) => (
           <li key={c.id} className="space-y-1 py-3 first:pt-0 last:pb-0">
-            <div className="flex items-start justify-between gap-2">
-              <div>
-                <p className="font-medium">{c.name ?? c.role}</p>
-                <p className="text-[13px] text-muted-foreground">{c.name ? c.role : 'Name not found'}</p>
-              </div>
-              <Status value={c.status} />
-            </div>
+            <p className="font-medium">{c.name ?? c.role}</p>
+            <p className="text-[13px] text-muted-foreground">{c.name ? c.role : 'Name not found'}</p>
+            <p className="flex flex-wrap gap-1.5 py-0.5">{showOwner && <Status value={contactOwner(c)} />}<Status value={contactFound(c)} /><Status value={c.confirmedByPerson ? 'by_person' : 'not_by_person'} /></p>
             <p className="break-all">{c.email ?? 'Email not found'}</p>
             <p>{c.phone ? <a className="link" href={`tel:${c.phone.replace(/[^\d+]/g, '')}`}>{c.phone}</a> : 'Phone not found'}</p>
+            {c.sourceSentences?.map((s) => <blockquote key={s} className="border-l-2 pl-3 break-words">{s}</blockquote>)}
             <p className="flex flex-wrap gap-x-3 text-[13px] text-muted-foreground"><SourceLink url={c.sourceUrl} /> Checked {date(c.checkedAt)}</p>
           </li>
         ))}

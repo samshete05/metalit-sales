@@ -4,6 +4,9 @@ import { FilterBar, FilterSelect, FilterText } from '@/components/shared/filters
 import { PageHead } from '@/components/shared/page'
 import { Empty, Load } from '@/components/shared/states'
 import { Status, words } from '@/components/shared/status'
+import { TabPanel, Tabs } from '@/components/ui/tabs'
+import { QuoteList } from '@/features/quotes/QuoteList'
+import { isSimulated } from '@/lib/config'
 import { useFilter } from '@/lib/hooks'
 import { date, money, totals } from '@/lib/utils'
 import type { Order } from '@/types/domain'
@@ -18,13 +21,12 @@ const columns: Column<Order>[] = [
   { accessorKey: 'status', header: 'Status', cell: ({ row }) => <Status value={row.original.status} /> },
   { accessorKey: 'createdAt', header: 'Created', cell: ({ row }) => <span className="whitespace-nowrap">{date(row.original.createdAt)}</span> },
 ]
-export default function OrdersPage() {
+function Orders() {
   const [q] = useFilter('q')
   const [status] = useFilter('status')
   const [payment] = useFilter('payment')
   return (
     <>
-      <PageHead title="Orders" text="Payment, invoice and delivery of every order." simulated />
       <FilterBar>
         <FilterText name="q" label="Find an order or customer" />
         <FilterSelect name="status" label="Status" options={orderStatuses.map((s) => [s, words(s)])} /><FilterSelect name="payment" label="Payment" options={paymentStatuses.map((s) => [s, words(s)])} />
@@ -34,6 +36,20 @@ export default function OrdersPage() {
           rows={all.filter((o) => `${o.number} ${o.customerName} ${o.tracking}`.toLowerCase().includes(q.toLowerCase()) && (!status || o.status === status) && (!payment || o.payment === payment))}
           empty={<Empty title={all.length ? 'No order matches these filters' : 'No orders yet'} text={all.length ? 'Remove a filter to see more.' : 'An accepted quote can be turned into an order.'} />} />}
       </Load>
+    </>
+  )
+}
+export default function OrdersPage() {
+  const [tab, setTab] = useFilter('tab', 'orders')
+  return (
+    <>
+      <PageHead title="Orders" text={isSimulated ? 'Payment, invoice and delivery of every order.' : 'Quotes, and the payment, invoice and delivery of every order.'} simulated />
+      {isSimulated ? <Orders /> : (
+        <Tabs value={tab} onChange={setTab} items={[{ value: 'orders', label: 'Orders' }, { value: 'quotes', label: 'Quotes' }]}>
+          <TabPanel value="orders" tabIndex={-1}><Orders /></TabPanel>
+          <TabPanel value="quotes" tabIndex={-1}><QuoteList /></TabPanel>
+        </Tabs>
+      )}
     </>
   )
 }

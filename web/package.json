@@ -6,6 +6,8 @@
   "scripts": {
     "dev": "vite",
     "build": "tsc -b && vite build",
+    "fake:backend": "node dev/fake-backend.mjs",
+    "fake:web": "vite build --mode fake --outDir dist-fake && vite preview --outDir dist-fake --port 5180",
     "lint": "oxlint",
     "preview": "vite preview",
     "typecheck": "tsc -b",

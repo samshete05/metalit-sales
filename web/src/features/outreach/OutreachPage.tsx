@@ -1,7 +1,9 @@
 import { Phone } from 'lucide-react'
 import { useState } from 'react'
 import { Link } from 'react-router'
+import { Ask } from '@/components/shared/ask'
 import { DataTable, type Column } from '@/components/shared/data-table'
+import { Notice } from '@/components/shared/notice'
 import { PageHead } from '@/components/shared/page'
 import { Empty, Load } from '@/components/shared/states'
 import { Status } from '@/components/shared/status'
@@ -10,10 +12,11 @@ import { Card } from '@/components/ui/card'
 import { Dialog, DialogContent, DialogTrigger } from '@/components/ui/dialog'
 import { Field, Input, Select, Textarea } from '@/components/ui/input'
 import { TabPanel, Tabs } from '@/components/ui/tabs'
+import { useConnections } from '@/lib/connections'
 import { useFilter } from '@/lib/hooks'
 import { date, dateTime } from '@/lib/utils'
 import type { Call, CallOutcome, Draft } from '@/types/domain'
-import { useCalls, useDrafts, useOutcome, useSequences, useSequenceStatus } from './api'
+import { useCalls, useDrafts, useOutcome, useSequences, useSequenceStatus, useStartCall } from './api'
 import { DraftEditor } from './DraftEditor'
 
 const kinds = { hotel: 'Hotel, sell products', event: 'Event, ask for a stall', magazine: 'Magazine, ask to advertise' }
@@ -44,7 +47,11 @@ function Drafts() {
 
 function Sequences() {
   const set = useSequenceStatus()
+  const on = useConnections()
   return (
+    <>
+    {on && !on.automation.followUps && <div className="mb-3"><Notice>Follow-up emails are switched off in Settings, Automation.</Notice></div>}
+    {on && !on.email && <div className="mb-3"><Notice>Email is not connected yet, so no follow-up can leave.</Notice></div>}
     <Load query={useSequences()}>
       {(rows) => rows.length ? (
         <ul className="space-y-3">
@@ -73,6 +80,7 @@ function Sequences() {
         </ul>
       ) : <Card><Empty title="No follow-ups" text="They are planned when an email is sent." /></Card>}
     </Load>
+    </>
   )
 }
 
@@ -97,18 +105,27 @@ function Outcome({ call }: { call: Call }) {
     </Dialog>
   )
 }
+/** Through Plivo: the team's phone rings first, then the hotel's. */
+function CallNow({ call }: { call: Call }) {
+  const start = useStartCall()
+  return (
+    <Ask trigger={<Button size="sm" variant="primary" aria-label={`Call ${call.recordName}`}><Phone aria-hidden /> Call</Button>} title={`Call ${call.recordName}?`}
+      text={`The team's phone rings first. Pick it up, and the website rings ${call.phone} for you.`} confirm="Call now" onConfirm={() => start.mutateAsync(call.id)} />
+  )
+}
 function Calls() {
+  const on = useConnections()
   const columns: Column<Call>[] = [
-    { accessorKey: 'recordName', header: 'Hotel', cell: ({ row }) => <Link className="font-medium hover:text-primary" to={`/${row.original.recordId.startsWith('hotel') ? 'leads' : 'events'}/${row.original.recordId}`}>{row.original.recordName}</Link> },
+    { accessorKey: 'recordName', header: 'Hotel', cell: ({ row: { original: c } }) => <div>{c.recordId ? <Link className="font-medium hover:text-primary" to={`/${c.recordId.startsWith('hotel') ? 'leads' : 'events'}/${c.recordId}`}>{c.recordName}</Link> : <span className="font-medium">{c.recordName}</span>}{c.reason && <p className="text-[13px] text-muted-foreground">{c.reason}</p>}</div> },
     { accessorKey: 'contactName', header: 'Contact' },
     { id: 'next', header: 'Next call', accessorFn: (c) => c.nextCallAt ?? '9', cell: ({ row }) => <span className="whitespace-nowrap">{row.original.nextCallAt ? dateTime(row.original.nextCallAt) : 'None planned'}</span> },
-    { id: 'last', header: 'Last call', enableSorting: false, cell: ({ row }) => { const l = row.original.log[0]; return l ? <span>{outcomes.find(([v]) => v === l.outcome)?.[1]}{l.note && `. ${l.note}`}</span> : 'Not called yet' } },
+    { id: 'last', header: 'Last call', enableSorting: false, cell: ({ row }) => { const l = row.original.log[0], c = row.original.last; return c && (!l || c.at > l.at) ? <Status value={c.status} /> : l ? <span>{outcomes.find(([v]) => v === l.outcome)?.[1]}{l.note && `. ${l.note}`}</span> : 'Not called yet' } },
     { id: 'phone', header: 'Phone', enableSorting: false, cell: ({ row }) => <a className="link inline-flex items-center gap-1.5 whitespace-nowrap" href={`tel:${row.original.phone.replace(/[^\d+]/g, '')}`}><Phone className="size-3.5" aria-hidden />{row.original.phone}</a> },
-    { id: 'save', header: '', enableSorting: false, cell: ({ row }) => <Outcome call={row.original} /> },
+    { id: 'save', header: '', enableSorting: false, cell: ({ row }) => <div className="flex justify-end gap-2">{on?.plivo && <CallNow call={row.original} />}<Outcome call={row.original} /></div> },
   ]
   return (
     <>
-      <p className="mb-3 text-muted-foreground">The phone link opens your own phone app. Calls through Plivo need the backend.</p>
+      <p className="mb-3 text-muted-foreground">{on?.plivo ? 'Call rings the team\'s phone first, then the hotel. The phone link opens your own phone app.' : 'The phone link opens your own phone app. Calls through Plivo are not connected yet.'}</p>
       <Load query={useCalls()}>{(rows) => <DataTable label="Call list" name={(c) => c.recordName} rows={rows} columns={columns} sort={[{ id: 'next', desc: false }]} empty={<Empty title="No calls planned" text='Open a lead and choose "Add to call list".' />} />}</Load>
     </>
   )

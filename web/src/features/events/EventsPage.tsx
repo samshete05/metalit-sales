@@ -8,6 +8,7 @@ import { Empty, Load } from '@/components/shared/states'
 import { Score, Status, words } from '@/components/shared/status'
 import { Button } from '@/components/ui/button'
 import { TabPanel, Tabs } from '@/components/ui/tabs'
+import { useConnections } from '@/lib/connections'
 import { useFilter } from '@/lib/hooks'
 import type { Saved } from '@/types/domain'
 import { ListingActions } from './ListingActions'
@@ -24,6 +25,7 @@ export default function EventsPage() {
   const [q] = useFilter('q')
   const [status] = useFilter('status')
   const [city] = useFilter('city')
+  const waiting = useConnections()?.brave === false
   const columns = useMemo<Column<Saved>[]>(() => {
     const event = tab === 'event'
     return [
@@ -41,7 +43,7 @@ export default function EventsPage() {
   return (
     <>
       <PageHead title="Events and magazines" text="Places where Metalit can show or advertise its products." simulated
-        actions={<Button variant="primary" asChild><Link to={`/research?kind=${tab}`}>Find {tab === 'event' ? 'events' : 'magazines'}</Link></Button>} />
+        actions={!waiting && <Button variant="primary" asChild><Link to={`/research?kind=${tab}`}>Find {tab === 'event' ? 'events' : 'magazines'}</Link></Button>} />
       <Load query={useEvents()}>
         {(all) => {
           const mine = all.filter((r) => r.kind === tab)
@@ -55,7 +57,7 @@ export default function EventsPage() {
                   {tab === 'event' && <FilterSelect name="city" label="City" options={[...new Set(mine.map((r) => r.city).filter((c) => c !== null))].sort()} />}
                 </FilterBar>
                 <DataTable key={tab} label={tab === 'event' ? 'Events' : 'Magazines'} name={nameOf} rows={rows} columns={columns} sort={[{ id: 'score', desc: true }]}
-                  empty={<Empty title={mine.length ? 'Nothing matches these filters' : 'Nothing here yet'} text={mine.length ? 'Remove a filter to see more.' : 'Start a search to fill this list.'} />} />
+                  empty={<Empty title={mine.length ? 'Nothing matches these filters' : waiting ? 'Waiting for the Brave key' : 'Nothing here yet'} text={mine.length ? 'Remove a filter to see more.' : waiting ? 'The search for events and magazines starts after the key is added to the engine.' : 'Start a search to fill this list.'} />} />
               </TabPanel>
             </Tabs>
           )

@@ -8,10 +8,11 @@ import { Status } from '@/components/shared/status'
 import { Button } from '@/components/ui/button'
 import { Card, Panel } from '@/components/ui/card'
 import { Checkbox, Field, Input, Select } from '@/components/ui/input'
+import { engineUrl, isLive } from '@/lib/config'
 import { dateTime } from '@/lib/utils'
 import { kindSchema, type Filters, type Kind, type Preview, type Search } from '@/types/domain'
-import { usePreview, useSearches, useStart } from './api'
-import { kindName, stepText } from './parts'
+import { useHealth, usePreview, useSearches, useStart } from './api'
+import { isOpen, kindName, stepText } from './parts'
 
 const examples: Record<Kind, string[]> = {
   hotel: ['Manali, luxury hotels', 'Mountain hotels', 'Snow', 'Hot desert areas'],
@@ -28,9 +29,18 @@ const options: { key: 'region' | 'terrain' | 'climate' | 'propertyType'; label: 
 const title = (s: string) => s[0].toUpperCase() + s.slice(1)
 
 export default function ResearchPage() {
+  if (!engineUrl) return <><PageHead title="Research" /><Card><Empty title="The research engine is not online yet" text="Research works only on the computer that runs the engine." /></Card></>
+  return <Research />
+}
+
+function Research() {
   const [params] = useSearchParams()
   const go = useNavigate()
-  const [kind, setKind] = useState<Kind>(kindSchema.catch('hotel').parse(params.get('kind')))
+  // Events and magazines need Brave Search. Without its key they stay hidden, and come back when the key is added.
+  const health = useHealth()
+  const kinds: Kind[] = !isLive || health.data?.brave ? [...kindSchema.options] : ['hotel']
+  const [picked, setKind] = useState<Kind>(kindSchema.catch('hotel').parse(params.get('kind')))
+  const kind = kinds.includes(picked) ? picked : 'hotel'
   const [query, setQuery] = useState(params.get('q') ?? '')
   const [filters, setFilters] = useState<Filters>(blank)
   const [limit, setLimit] = useState(7)
@@ -51,6 +61,8 @@ export default function ResearchPage() {
   const edit = (change: () => void) => { change(); setSeen(null) }
   const run = (s: { query: string; kind: Kind; cities: string[]; filters: Filters; limit: number }) =>
     start.mutate(s, { onSuccess: (r) => void go(`/research/${r.id}`) })
+  const day = health.data?.searches
+  const left = day && Math.max(0, day.limit - day.used)
   const canStart = seen && seen.interpretation !== 'unclear' && (cities.length > 0 || seen.interpretation === 'name' || seen.kind === 'magazine')
 
   const columns: Column<Search>[] = [
@@ -62,7 +74,7 @@ export default function ResearchPage() {
     { accessorKey: 'createdAt', header: 'Started', cell: ({ row }) => <span className="whitespace-nowrap">{dateTime(row.original.createdAt)}</span> },
     {
       id: 'again', header: '', enableSorting: false,
-      cell: ({ row: { original: s } }) => s.status !== 'running' && (
+      cell: ({ row: { original: s } }) => !isOpen(s) && (
         <Button size="sm" disabled={start.isPending} onClick={() => run(s)} aria-label={`${s.status === 'failed' ? 'Retry' : 'Run again'}: ${s.query}`}>{s.status === 'failed' ? 'Retry' : 'Run again'}</Button>
       ),
     },
@@ -70,12 +82,12 @@ export default function ResearchPage() {
 
   return (
     <>
-      <PageHead title="Research" text="Find hotels, events and magazines on the web, with proof for every fact." />
+      <PageHead title="Research" text={`Find ${kinds.length > 1 ? 'hotels, events and magazines' : 'hotels'} on the web, with proof for every fact.`} />
       <Card className="mb-6 p-4 sm:p-5">
         <form onSubmit={(e) => { e.preventDefault(); look() }} className="space-y-4">
           <fieldset className="flex flex-wrap gap-2">
             <legend className="mb-1.5 font-medium">What are you looking for?</legend>
-            {kindSchema.options.map((k) => (
+            {kinds.map((k) => (
               <label key={k} className="flex cursor-pointer items-center gap-2 rounded-md border px-3 py-2 has-checked:border-primary has-checked:bg-primary-soft">
                 <input type="radio" name="kind" className="accent-primary" checked={kind === k} onChange={() => edit(() => setKind(k))} /> {kindName[k]}
               </label>
@@ -126,9 +138,12 @@ export default function ResearchPage() {
               </ul>
             )}
             {canStart && (
-              <Button variant="primary" className="mt-4" disabled={start.isPending} onClick={() => run({ query: seen.query, kind: seen.kind, cities, filters: seen.filters, limit })}>
-                <Play aria-hidden /> Start search
-              </Button>
+              <div className="mt-4 flex flex-wrap items-center gap-3">
+                <Button variant="primary" disabled={start.isPending || left === 0} onClick={() => run({ query: seen.query, kind: seen.kind, cities, filters: seen.filters, limit })}>
+                  <Play aria-hidden /> Start search
+                </Button>
+                {day && <p className="text-[13px] text-muted-foreground">{left ? `You can start ${left} more today.` : `You used your ${day.limit} searches for today. Try again tomorrow.`}</p>}
+              </div>
             )}
           </div>
         )}
@@ -137,7 +152,7 @@ export default function ResearchPage() {
       <Load query={searches}>
         {(rows) => <DataTable label="Searches" name={(s) => s.query} rows={rows} columns={columns} empty={<Empty title="No searches yet" text="Type a city or a word above to start your first search." />} />}
       </Load>
-      <Panel title="How it works" className="mt-6"><p className="max-w-3xl text-muted-foreground">The engine finds possible matches, reads their official websites, checks each fact against the page, then scores and ranks them. Doubtful facts go to Review. A person approves every lead before anyone is contacted.</p></Panel>
+      <Panel title="How it works" className="mt-6"><p className="max-w-3xl text-muted-foreground">The engine finds possible matches, reads their official websites, checks each fact against the page, then scores and ranks them. Doubtful facts are marked "Check first". A person approves every lead before anyone is contacted.</p></Panel>
     </>
   )
 }

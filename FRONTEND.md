@@ -31,7 +31,7 @@ VITE_API_URL=https://your-backend
 
 The fake API then switches off completely. The website sends your token as `Authorization: Bearer <token>`.
 
-**Later, put the engine behind your backend.** The website now calls the engine directly, and the engine has no login. That is fine on one computer only. Before going online, add the `/searches` addresses to your backend and let it call the engine.
+**The engine checks the login.** The website sends the Supabase token to the engine. The engine asks Supabase `/auth/v1/user` and your `GET /me` with that token. It opens only when `/me` answers 200 with the role `MEMBER` or `ADMIN`. Please do not change that answer without telling us. Later you can put the engine behind your backend.
 
 ## Where to look
 
@@ -200,16 +200,20 @@ Use a normal status code (401, 403, 404, 409, 422) and one sentence the user can
       "phone": null,
       "status": "verified",
       "sourceUrl": "https://example.com/contact",
+      "sourceSentences": ["Purchase department: purchase@example.com"],
+      "confirmedByPerson": false,
       "checkedAt": "2026-12-26T09:00:00Z"
     }
   ],
-  "score": 50,
+  "score": 65,
   "scoreReasons": [
-    { "label": "Outdoor space", "points": 30, "max": 30 },
-    { "label": "Cold location", "points": 0, "max": 20 },
-    { "label": "Luxury property", "points": 0, "max": 20 },
-    { "label": "Verified contact", "points": 20, "max": 20 },
-    { "label": "Buying signal", "points": 0, "max": 10 }
+    { "label": "Bonfire or outdoor dining", "points": 20, "max": 20, "why": "Evening bonfire in our garden.", "sourceUrl": "https://example.com/dining" },
+    { "label": "Lawn, terrace, rooftop or garden", "points": 25, "max": 25, "why": "Evening bonfire in our garden.", "sourceUrl": "https://example.com/dining" },
+    { "label": "Cold location", "points": 0, "max": 10, "why": "Needs a check: The website does not mention Manali", "sourceUrl": null },
+    { "label": "Contact on the official website", "points": 20, "max": 20, "why": "Purchase department: purchase@example.com", "sourceUrl": "https://example.com/contact" },
+    { "label": "Luxury property", "points": 0, "max": 15, "why": "Not found on the website", "sourceUrl": null },
+    { "label": "New or renovating", "points": 0, "max": 5, "why": "Not found on the website", "sourceUrl": null },
+    { "label": "Hosts weddings", "points": 0, "max": 5, "why": "Not found on the website", "sourceUrl": null }
   ],
   "outcome": "suitable",
   "outcomeReason": null,
@@ -256,15 +260,15 @@ Total: the discount comes off first, then delivery is added, then tax is worked 
 
 ## The engine's API
 
-`GET /health`, `POST /searches/preview`, `GET /searches`, `POST /searches`, `GET /searches/:id`, `GET /searches/:id/results`, `POST /searches/:id/stop`, `POST /records/:id/check-again`
+`GET /health` (open, says only that it runs), `GET /status` (limits and which searches are switched on), `POST /searches/preview`, `GET /searches`, `POST /searches`, `GET /searches/:id`, `GET /searches/:id/results`, `POST /searches/:id/stop`, `POST /records/:id/check-again`
 
-With the engine running, open http://localhost:8000/docs to see and try each one.
+Every address except `/health` needs `Authorization: Bearer <Supabase token>`. A search can have the status `queued`, and `ahead` says how many searches come first. With the engine running on your computer, http://localhost:8000/docs lists each one. It is switched off on Render.
 
 ```json
 { "query": "Manali, luxury hotels", "kind": "hotel", "cities": ["Manali"], "filters": {}, "limit": 7 }
 ```
 
-The engine keeps Google's place ID but no other lasting Google content. Names are confirmed on the hotel's own website, and contacts come only from there. Please keep that rule in your database, because of Google's terms.
+The engine keeps Google's place ID but no other lasting Google content. The saved name is the one written on the hotel's own website, and contacts come only from there. Please keep that rule in your database, because of Google's terms.
 
 ## Decide together
 
@@ -275,3 +279,44 @@ The engine keeps Google's place ID but no other lasting Google content. Names ar
 5. Which cities come first, and who pays for the Google and Brave keys?
 6. How long do we keep personal contact details? Ask Metalit to check the DPDP Act.
 7. Do we use one Git repo with `web/`, `engine/` and `api/`?
+
+## New: what the small website needs (list for Shreyash)
+
+Found while building Properties. Until these exist, the website shows a note or "Not found".
+
+| Need | Why |
+|---|---|
+| `GET /leads?q=&city=&priority=&status=&sort=` | Today the filters cover only the loaded rows |
+| `meta.total` on lists | To show how many leads there are |
+| `organization` inside each `GET /leads` row, if it is not there yet | Today the website may need extra requests to find the names |
+| `GET /contacts?organizationId=` | Today the website reads the whole contact list to find one hotel's contacts |
+| `sourceUrl` and `sourceSentences` (list of text) on contacts | To show where each contact was found |
+| `belongsTo` (`hotel` or `group`) on contacts | Hotel groups list many hotels on one page. `group` means it is not this hotel's own contact |
+| `confirmedByPerson` (yes or no), `confirmedBy` (user) and `confirmedAt` on contacts, with a route sales can use | To keep "a person confirmed it" apart from "found on the official website" (`status: verified` from the engine). An import must never set it to yes |
+| Reasons in `GET /leads/:id/scores`, such as `[{ "label", "points", "max", "why", "sourceUrl" }]` | To explain the score |
+| A `publication` type for organizations | The Publications page is empty without it |
+| `POST /imports/research` switched on | To save Research results in Properties |
+| A place for sender details: `brandName`, `senderName`, `phone`, `replyEmail`, `website` | Today they stay on one computer |
+| On contacts: `whatsappConsentAt` (date), `whatsappConsentHow` (text), `whatsappConsentBy` (user), and a route sales can use to save them | "Open in WhatsApp" stays off without this record. Keep it apart from `consentStatus`, so it never unlocks email approval |
+| On leads: `firstEmailAt` (date and time) and `followUpsDone` (0 to 3) in `GET /leads`, and a way to save them. The website already reads these two names | Without them no follow-up can be shown as due, and a finished step cannot be ticked off |
+| Reply notes on a lead: `result`, `note`, `at`, `by` | To save what the hotel said. Today only status and priority are saved |
+| `remindAt` (date) on leads | For "Not now". Today the user must use their own calendar |
+| `GET /customers` and `GET /customers/:id`, made from leads with the status `WON`: `id`, `leadId`, `organization`, `mainContact`, `wonAt`, `owner` | The Customers page stays hidden without it |
+| `GET /orders`, `GET /orders/:id`, `POST /orders`, `PATCH /orders/:id`: `id`, `number`, `customerId`, `leadId`, `items` (`name`, `quantity`, `unitPrice`), `total`, `currency`, `status`, `payment`, `courier`, `trackingNumber`, `createdAt` | The Orders page stays hidden without it |
+| A way for sales to report a bounced email | Today only an admin can mark an email as not valid |
+| A way for sales to record "do not contact me" for one contact | "Not interested" only marks the lead as lost |
+| A place to record an email sent by hand: `leadId`, `contactId`, `subject`, `body`, `sentAt` | Today only the lead status can change. This must not count as an approval or an opt-in |
+
+Please also confirm the exact names of `verificationStatus` and its values in `GET /contacts`, and that a sales user (not only an admin) may `PATCH /leads/:id` with `status` and `priority`.
+
+## New on 30 December 2026: the engine now saves the office data
+
+Leads, emails, calls, inbox, customers, quotes, orders, support and settings are now in the engine, under `/office`. The website no longer waits for these routes from the backend, so the lists above for them are not urgent.
+
+Needed from you:
+
+| What | Why |
+|---|---|
+| Allow `https://admin.metalit.in` in the backend's CORS setting | Sign in fails at the new address without it |
+| Add `https://admin.metalit.in` to Supabase, Authentication, URL Configuration | Password reset links need it |
+| Decide together where the final data lives | Properties (your leads) and Leads (the engine) are two lists now |

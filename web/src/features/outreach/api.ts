@@ -7,7 +7,7 @@ const often = { refetchInterval: 5000 }
 export const useDrafts = () => useQuery({ queryKey: ['drafts'], queryFn: () => api.get<Draft[]>('/drafts'), ...often })
 export const useDraft = (recordId: string) => useQuery({ queryKey: ['draft', recordId], queryFn: () => api.get<Draft>(`/records/${recordId}/draft`), ...often })
 export const useSequences = () => useQuery({ queryKey: ['sequences'], queryFn: () => api.get<Sequence[]>('/sequences'), ...often })
-export const useCalls = () => useQuery({ queryKey: ['calls'], queryFn: () => api.get<Call[]>('/calls') })
+export const useCalls = () => useQuery({ queryKey: ['calls'], queryFn: () => api.get<Call[]>('/calls'), ...often })
 
 export type Edit = Pick<Draft, 'contactId' | 'subject' | 'body' | 'followUps'>
 export const saveDraft = (recordId: string, v: Edit) => api.put<Draft>(`/records/${recordId}/draft`, v)
@@ -25,5 +25,6 @@ export const useSubmit = (recordId: string) =>
   }, 'Sent for approval')
 export const useSequenceStatus = () =>
   useAction(({ id, status }: { id: string; status: 'active' | 'paused' }) => api.patch(`/sequences/${id}`, { status }), 'Follow-ups updated')
+export const useStartCall = () => useAction((id: string) => api.post(`/calls/${id}/start`), 'Your phone is ringing. Pick it up.')
 export const useOutcome = () =>
   useAction(({ id, ...v }: { id: string; outcome: CallOutcome; note: string; nextCallAt: string | null }) => api.post(`/calls/${id}/outcome`, v), 'Call saved')

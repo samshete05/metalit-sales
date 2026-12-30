@@ -3,6 +3,7 @@ import { ArrowLeft, Ban, Camera, FileText, Mail, MessageCircle } from 'lucide-re
 import { useEffect, useRef, useState } from 'react'
 import { Link } from 'react-router'
 import { Assign } from '@/components/shared/assign'
+import { Notice } from '@/components/shared/notice'
 import { PageHead } from '@/components/shared/page'
 import { Empty, Load } from '@/components/shared/states'
 import { Score, Status } from '@/components/shared/status'
@@ -14,10 +15,12 @@ import { Input, Select, Textarea } from '@/components/ui/input'
 import { useUser } from '@/features/auth/auth'
 import { useLeads, useRecord } from '@/features/leads/api'
 import { api } from '@/lib/apiClient'
+import { useConnections } from '@/lib/connections'
 import { useAction, useFilter } from '@/lib/hooks'
 import { cn, dateTime } from '@/lib/utils'
 import type { Conversation } from '@/types/domain'
 import { SimulateReply } from './SimulateReply'
+import { channelName, stopped } from './rules'
 
 export const useConversations = () => useQuery({ queryKey: ['conversations'], queryFn: () => api.get<Conversation[]>('/conversations'), refetchInterval: 15_000 })
 const usePatch = (message?: string) => useAction(({ id, ...v }: { id: string } & Record<string, unknown>) => api.patch(`/conversations/${id}`, v), message)
@@ -70,9 +73,11 @@ function Thread({ c, back }: { c: Conversation; back: () => void }) {
   const { role } = useUser()
   const [text, setText] = useState('')
   const [note, setNote] = useState('')
+  const on = useConnections()
   const patch = usePatch()
   const read = usePatch()
-  const reply = useAction((t: string) => api.post(`/conversations/${c.id}/replies`, { text: t }), 'Reply sent')
+  const reply = useAction((t: string) => api.post(`/conversations/${c.id}/replies`, { text: t }), on && c.channel === 'email' ? 'Your reply leaves in about a minute' : 'Reply sent')
+  const why = stopped(c, on)
   const addNote = useAction((t: string) => api.post(`/conversations/${c.id}/notes`, { text: t }), 'Note added')
   const end = useRef<HTMLLIElement>(null)
   const { mutate } = read
@@ -92,14 +97,15 @@ function Thread({ c, back }: { c: Conversation; back: () => void }) {
             <li key={m.id} ref={m === last ? end : undefined} className={cn('flex', m.direction === 'sent' && 'justify-end')}>
               <div className={cn('max-w-[85%] rounded-md border px-3.5 py-2.5', m.direction === 'sent' ? 'border-primary/30 bg-primary-soft' : 'bg-background')}>
                 <p className="mb-1 flex flex-wrap items-center gap-2 text-[13px] text-muted-foreground">
-                  {m.direction === 'sent' ? 'Metalit' : c.contactName}, {dateTime(m.sentAt)}{m.status === 'scheduled' && <Status value="scheduled" />}{replyKind[m.kind] && <Badge tone={m.kind === 'auto_reply' ? 'warning' : 'danger'}>{replyKind[m.kind]}</Badge>}
+                  {m.direction === 'sent' ? 'Metalit' : c.contactName}, {dateTime(m.sentAt)}{['scheduled', 'sending', 'failed', 'cancelled'].includes(m.status) && <Status value={m.status} />}{m.auto && <Badge tone="info">Written by the website</Badge>}{replyKind[m.kind] && <Badge tone={m.kind === 'auto_reply' ? 'warning' : 'danger'}>{replyKind[m.kind]}</Badge>}
                 </p>
                 <p className="whitespace-pre-wrap break-words">{m.bodyText}</p>
+                {m.problem && <p className="mt-1.5 text-danger">{m.problem}</p>}
               </div>
             </li>
           ))}
         </ol>
-        {c.optedOut ? <p className="flex items-center gap-2 border-t bg-danger-soft p-4 text-danger"><Ban className="size-4" aria-hidden /> They asked not to be contacted. Replies are blocked.</p> : (
+        {c.optedOut ? <p className="flex items-center gap-2 border-t bg-danger-soft p-4 text-danger"><Ban className="size-4" aria-hidden /> They asked not to be contacted. Replies are blocked.</p> : why ? <div className="border-t p-3"><Notice>{why}</Notice></div> : (
           <form className="space-y-2 border-t p-3" onSubmit={(e) => { e.preventDefault(); if (text.trim()) reply.mutate(text, { onSuccess: () => setText('') }) }}>
             <Textarea aria-label="Your reply" placeholder={`Reply by ${channels[c.channel].label}`} value={text} onChange={(e) => setText(e.target.value)} />
             <Button type="submit" variant="primary" disabled={!text.trim() || reply.isPending}>{reply.isPending ? 'Sending' : 'Send reply'}</Button>
@@ -135,9 +141,13 @@ export default function InboxPage() {
   const [id, setId] = useFilter('id')
   const [filter, setFilter] = useFilter('filter', 'all')
   const [channel, setChannel] = useFilter('channel')
+  const on = useConnections()
+  const missing = on ? (['email', 'whatsapp', 'instagram'] as const).filter((x) => !on[x]).map((x) => channelName[x]) : []
   return (
     <>
       <PageHead title="Inbox" text="Replies from email, WhatsApp and social media in one place. New messages appear by themselves." simulated actions={<SimulateReply conversationId={id || undefined} unmatched />} />
+      {missing.length > 0 && <div className="mb-4"><Notice>Not connected yet: {missing.join(', ')}. Messages from there do not arrive here.</Notice></div>}
+      {on?.mailProblem && <div className="mb-4"><Notice>{on.mailProblem}</Notice></div>}
       <Load query={useConversations()}>
         {(all) => {
           const rows = all.filter((c) => (passes[filter] ?? passes.all)(c) && (!channel || c.channel === channel))

@@ -1,6 +1,10 @@
-import { useQuery } from '@tanstack/react-query'
+import { useInfiniteQuery, useMutation, useQuery, useQueryClient, type QueryClient } from '@tanstack/react-query'
 import { z } from 'zod'
-import { read } from '@/lib/backend'
+import { movesToContacted } from '@/features/messages/logic'
+import { isClosed, type Change } from '@/features/replies/logic'
+import { ApiError } from '@/lib/apiClient'
+import { read, write } from '@/lib/backend'
+import { goodRows } from './logic'
 
 /*
  * The real backend's data, as FRONTEND.md describes it. Fields that the guide does not promise
@@ -8,7 +12,6 @@ import { read } from '@/lib/backend'
  */
 const text = z.string().nullish()
 const number = z.number().nullish()
-const counts = z.record(z.string(), z.number())
 
 const organization = z.object({
   id: z.string(), name: z.string(), type: text, city: text, state: text, website: text, starCategory: number, isLuxury: z.boolean().nullish(),
@@ -17,48 +20,60 @@ const organization = z.object({
 const lead = z.object({
   id: z.string(), organizationId: text, organization: organization.partial().nullish(), status: z.string(), priority: text, score: number,
   scoreBand: text, completeness: number, lastScoredAt: text, createdAt: text, updatedAt: text,
+  // Not in the backend yet. See the list for Shreyash in FRONTEND.md.
+  firstEmailAt: text, followUpsDone: z.number().int().min(0).nullish().catch(null),
 })
-const contact = z.object({ id: z.string(), organizationId: text, name: text, designation: text, email: text, phone: text, verificationStatus: text, consentStatus: text })
+const contact = z.object({ id: z.string(), organizationId: text, name: text, designation: text, email: text, phone: text, verificationStatus: text, consentStatus: text, source: text, sourceUrl: text })
 const pastScore = z.object({ id: text, score: number, scoreBand: text, createdAt: text, scoredAt: text })
-const pending = z.object({ id: z.string(), leadId: text, contactId: text, subject: text, revision: number, submittedAt: text })
-
-const summary = z.object({
-  data: z.object({
-    organizations: z.number(), contacts: z.number(), leads: z.number(), pendingApprovals: z.number(), leadsByStatus: counts, leadsByBand: counts, organizationsByType: counts,
-  }),
-  meta: z.object({ sendingEnabled: z.boolean().nullish() }).nullish(),
-})
 const one = <T extends z.ZodType>(s: T) => z.object({ data: s })
 const many = <T extends z.ZodType>(s: T) => z.object({ data: z.array(s) })
 
 export type Organization = z.infer<typeof organization>
 export type BackendLead = z.infer<typeof lead>
 export type BackendContact = z.infer<typeof contact>
-export const PAGE = 25
-
-export const useSummary = () => useQuery({ queryKey: ['backend', 'summary'], queryFn: () => read('/dashboard/summary', summary) })
-export const useRanked = () => useQuery({ queryKey: ['backend', 'ranked'], queryFn: async () => (await read('/dashboard/ranked-leads?limit=10&offset=0', many(lead))).data })
-/** Only an admin may ask for this list, so a member's browser never sends the request. */
-export const usePending = (isAdmin: boolean) =>
-  useQuery({ queryKey: ['backend', 'pending'], enabled: isAdmin, queryFn: async () => (await read('/dashboard/pending-approvals?limit=10&offset=0', many(pending))).data })
+export const PAGE = 100
+/** A list whose rows are checked one by one. */
+const rough = z.object({ data: z.array(z.unknown()) })
 
 const getOrganization = async (id: string) => (await read(`/organizations/${encodeURIComponent(id)}`, one(organization))).data
 
-/** One page of leads. If the backend sends only the organization's id, its name is looked up. */
-export const useLeadList = (page: number) =>
-  useQuery({
-    queryKey: ['backend', 'leads', page], placeholderData: (old) => old,
-    queryFn: async () => {
-      const { data: rows } = await read(`/leads?limit=${PAGE}&offset=${page * PAGE}`, many(lead))
-      const missing = [...new Set(rows.filter((r) => !r.organization?.name && r.organizationId).map((r) => r.organizationId!))]
-      const known = new Map<string, Organization>()
-      if (missing.length) {
-        for (const o of (await read('/organizations?limit=100&offset=0', many(organization))).data) known.set(o.id, o)
-        const rest = await Promise.allSettled(missing.filter((id) => !known.has(id)).map(getOrganization))
-        for (const r of rest) if (r.status === 'fulfilled') known.set(r.value.id, r.value)
-      }
-      return rows.map((r) => ({ ...r, organization: r.organization?.name ? r.organization : (known.get(r.organizationId ?? '') ?? null) }))
+const MINUTE = 60_000
+/** One page of a list. Kept for a minute, because several pages of the website read the same list. */
+const listPage = (qc: QueryClient, path: '/organizations' | '/contacts', page: number) =>
+  qc.fetchQuery({ queryKey: ['backend', 'list', path, page], staleTime: MINUTE, queryFn: async () => (await read(`${path}?limit=${PAGE}&offset=${page * PAGE}`, rough)).data })
+
+const MAX_PAGES = 20
+async function findOrganizations(qc: QueryClient, ids: string[]) {
+  const known = new Map<string, Organization>()
+  const missing = () => ids.filter((id) => !known.has(id))
+  for (let i = 0; i < MAX_PAGES && missing().length; i++) {
+    const rows = await listPage(qc, '/organizations', i)
+    for (const o of goodRows(rows, organization).good) known.set(o.id, o)
+    if (rows.length < PAGE) break
+  }
+  // Perhaps archived or added a moment ago. Ask for a few of them one by one.
+  const rest = await Promise.allSettled(missing().slice(0, 20).map(getOrganization))
+  for (const r of rest) if (r.status === 'fulfilled') known.set(r.value.id, r.value)
+  return known
+}
+
+/** The leads, 100 at a time. If the backend sends only the organization's id, its name is looked up. */
+export const useProperties = () =>
+  useInfiniteQuery({
+    queryKey: ['backend', 'leads'], staleTime: MINUTE, initialPageParam: 0,
+    queryFn: async ({ pageParam, client }) => {
+      const { data } = await read(`/leads?limit=${PAGE}&offset=${pageParam * PAGE}`, rough)
+      const { good, bad } = goodRows(data, lead)
+      const missing = [...new Set(good.filter((r) => !r.organization?.name && r.organizationId).map((r) => r.organizationId!))]
+      const known = missing.length ? await findOrganizations(client, missing) : new Map<string, Organization>()
+      return { rows: good.map((r) => ({ ...r, organization: r.organization?.name ? r.organization : (known.get(r.organizationId ?? '') ?? null) })), bad, full: data.length === PAGE }
     },
+    // The backend sends no total. A short page is the last one.
+    getNextPageParam: (last, pages) => (last.full ? pages.length : undefined),
+    select: ({ pages }) => ({
+      // A lead that moved between two pages must not appear twice.
+      rows: [...new Map(pages.flatMap((p) => p.rows).map((r) => [r.id, r])).values()], bad: pages.reduce((n, p) => n + p.bad, 0), pages: pages.length,
+    }),
   })
 
 export const useLead = (id: string) =>
@@ -70,21 +85,57 @@ export const useLead = (id: string) =>
       return { lead: l, organization: orgId ? await getOrganization(orgId) : null }
     },
   })
+/** After the user said "I sent it". Reads the status again first, so a newer status is never overwritten. */
+export function useMarkContacted(id: string) {
+  const qc = useQueryClient()
+  return useMutation({
+    mutationFn: async () => {
+      const path = `/leads/${encodeURIComponent(id)}`
+      const { status } = (await read(path, one(lead))).data
+      if (!movesToContacted(status)) return status
+      await write(path, { status: 'CONTACTED' })
+      return 'CONTACTED'
+    },
+    onSettled: () => {
+      void qc.invalidateQueries({ queryKey: ['backend', 'lead', id] })
+      void qc.invalidateQueries({ queryKey: ['backend', 'leads'] })
+    },
+  })
+}
+/** Saves what the property answered. Reads the status first, so a won or lost property is never opened again by an old page. */
+export function useSaveResult(id: string) {
+  const qc = useQueryClient()
+  return useMutation({
+    mutationFn: async (change: Change) => {
+      const path = `/leads/${encodeURIComponent(id)}`
+      const { status } = (await read(path, one(lead))).data
+      if (isClosed(status)) throw new ApiError(`Somebody already marked this property as ${status.toLowerCase()}. Nothing was changed.`, 409)
+      await write(path, change)
+    },
+    onSettled: () => {
+      void qc.invalidateQueries({ queryKey: ['backend', 'lead', id] })
+      void qc.invalidateQueries({ queryKey: ['backend', 'leads'] })
+    },
+  })
+}
 export const useScores = (id: string) =>
   useQuery({ queryKey: ['backend', 'scores', id], queryFn: async () => (await read(`/leads/${encodeURIComponent(id)}/scores`, many(pastScore))).data })
 
-const MAX_PAGES = 5
 /** The guide has no filter for contacts, so this looks through the list. Ask Shreyash for `?organizationId=`. */
 export const useContacts = (organizationId: string | undefined) =>
   useQuery({
     queryKey: ['backend', 'contacts', organizationId], enabled: !!organizationId,
-    queryFn: async () => {
+    queryFn: async ({ client }) => {
       const found: BackendContact[] = []
+      let bad = 0
       for (let i = 0; i < MAX_PAGES; i++) {
-        const { data } = await read(`/contacts?limit=100&offset=${i * 100}`, many(contact))
-        found.push(...data.filter((c) => c.organizationId === organizationId))
-        if (data.length < 100) return { found, all: true }
+        const rows = await listPage(client, '/contacts', i)
+        // Only this property's rows count, so a bad contact of another hotel shows no warning here.
+        const mine = goodRows(rows.filter((r) => (r as { organizationId?: unknown } | null)?.organizationId === organizationId), contact)
+        found.push(...mine.good)
+        bad += mine.bad
+        if (rows.length < PAGE) return { found, bad, all: true }
       }
-      return { found, all: false }
+      return { found, bad, all: false }
     },
   })

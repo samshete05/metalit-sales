@@ -2,6 +2,7 @@ import { Send } from 'lucide-react'
 import { useState } from 'react'
 import { Link } from 'react-router'
 import { Ask } from '@/components/shared/ask'
+import { Notice } from '@/components/shared/notice'
 import { Load } from '@/components/shared/states'
 import { Status, words } from '@/components/shared/status'
 import { Button } from '@/components/ui/button'
@@ -10,12 +11,15 @@ import { Dialog, DialogContent, DialogTrigger } from '@/components/ui/dialog'
 import { Field, Input, Select, Textarea } from '@/components/ui/input'
 import { useUser } from '@/features/auth/auth'
 import { useRecord } from '@/features/leads/api'
+import { useConnections } from '@/lib/connections'
 import { dateTime } from '@/lib/utils'
 import type { Draft, Saved } from '@/types/domain'
 import { useDraft, useSaveDraft, useSend, useSubmit, type Edit } from './api'
 
 function Editor({ draft: d, record, onClose }: { draft: Draft; record: Saved; onClose: () => void }) {
   const { role } = useUser()
+  const on = useConnections()
+  const off = on?.email === false
   const [edit, setEdit] = useState<Edit>({ contactId: d.contactId, subject: d.subject, body: d.body, followUps: d.followUps })
   const [later, setLater] = useState('')
   const save = useSaveDraft(d.recordId)
@@ -40,6 +44,7 @@ function Editor({ draft: d, record, onClose }: { draft: Draft; record: Saved; on
     )
   return (
     <form className="space-y-4" onSubmit={(e) => { e.preventDefault(); save.mutate(edit) }}>
+      {off && <Notice>Email is not connected yet. You can write and save this email. It can be sent after the mailbox is added to the engine.</Notice>}
       {blocked && <p role="alert" className="rounded-md bg-warning-soft px-3 py-2 text-warning">This email cannot be sent yet. {blocked}</p>}
       <div className="grid gap-4 md:grid-cols-2">
         <Field label="To">
@@ -73,8 +78,8 @@ function Editor({ draft: d, record, onClose }: { draft: Draft; record: Saved; on
       <div className="flex flex-wrap gap-2">
         {role === 'admin' ? (
           <Ask
-            trigger={<Button variant="primary" disabled={!!blocked || !complete || !contact || badTime || busy}><Send aria-hidden /> Approve and send</Button>}
-            title="Send this email?" text={`It goes to ${contact?.email ?? ''}${sendAt ? ` on ${dateTime(sendAt.toISOString())}` : ' in a few seconds'}. It cannot be taken back.`}
+            trigger={<Button variant="primary" disabled={off || !!blocked || !complete || !contact || badTime || busy}><Send aria-hidden /> Approve and send</Button>}
+            title="Send this email?" text={`It goes to ${contact?.email ?? ''}${sendAt ? ` on ${dateTime(sendAt.toISOString())}` : ' in about a minute'}. It cannot be taken back.${edit.followUps.length ? ' Its follow-ups leave by themselves until they reply.' : ''}`}
             confirm="Approve and send" onConfirm={() => send.mutateAsync({ edit: changed ? edit : null, sendAt: sendAt?.toISOString() ?? null })}
           />
         ) : (

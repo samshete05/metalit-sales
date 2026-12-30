@@ -9,14 +9,14 @@ DESTINATIONS = json.loads((ROOT / "destinations.json").read_text(encoding="utf-8
 
 # A word on the left means the terrain on the right.
 TERRAIN = {
-    "mountain": "mountain", "mountains": "mountain", "himalaya": "mountain", "himalayan": "mountain", "himalayas": "mountain",
-    "snow": "snow", "snowy": "snow", "ski": "snow", "skiing": "snow",
-    "hill": "hill", "hills": "hill", "hillstation": "hill",
+    "mountain": "mountain", "mountains": "mountain", "mountainous": "mountain", "peaks": "mountain", "himalaya": "mountain", "himalayan": "mountain", "himalayas": "mountain",
+    "snow": "snow", "snowy": "snow", "snowfall": "snow", "ski": "snow", "skiing": "snow",
+    "hill": "hill", "hills": "hill", "hilly": "hill", "hillside": "hill", "hillstation": "hill", "hillstations": "hill",
     "beach": "beach", "beaches": "beach", "sea": "beach", "coast": "beach",
     "desert": "desert", "dunes": "desert", "lake": "lake", "lakes": "lake",
     "forest": "forest", "jungle": "forest", "river": "river", "city": "city",
 }
-CLIMATE = {"cold": "cold", "winter": "cold", "cool": "cold", "hot": "hot", "warm": "hot", "mild": "mild"}
+CLIMATE = {"cold": "cold", "winter": "cold", "cool": "cold", "chilly": "cold", "hot": "hot", "warm": "hot", "mild": "mild"}
 PROPERTY = {
     "luxury": "luxury", "boutique": "boutique", "villa": "villa", "villas": "villa", "heritage": "heritage",
     "resort": "resort", "resorts": "resort",
@@ -33,10 +33,41 @@ STATE_NAMES = {
     "arunachal": "Arunachal Pradesh", "tamilnadu": "Tamil Nadu",
 }
 MAX_CITIES = 6
+# Short names are too easy to mix up with other real places, so only these known mistakes are corrected.
+MISTAKES = {"simla": "shimla", "dehli": "delhi", "munar": "munnar", "musorie": "mussoorie", "musoorie": "mussoorie", "ootty": "ooty", "uttrakhand": "uttarakhand"}
 
 
 def _has(text: str, phrase: str) -> bool:
     return re.search(rf"\b{re.escape(phrase.lower())}\b", text) is not None
+
+
+def distance(a: str, b: str) -> int:
+    """How many letters must be added, removed, changed or swapped with the next one."""
+    rows = [list(range(len(b) + 1))]
+    for i, x in enumerate(a, 1):
+        row = [i]
+        for j, y in enumerate(b, 1):
+            row.append(min(rows[-1][j] + 1, row[-1] + 1, rows[-1][j - 1] + (x != y)))
+            if i > 1 and j > 1 and x == b[j - 2] and a[i - 2] == y:
+                row[j] = min(row[j], rows[-2][j - 2] + 1)
+        rows.append(row)
+    return rows[-1][-1]
+
+
+NAMES = {w for d in DESTINATIONS for n in (d["city"], d["state"], *d["aliases"]) for w in n.lower().split()}
+CORRECT = {w for w in {*NAMES, *STATE_NAMES, "mountain", "mountains", "himalaya", "himalayas", "himalayan"} if len(w) >= 6}
+
+
+def correct(word: str) -> str:
+    """The place the user meant, or the same word. Careful: Raipur is not a mistake for Jaipur, nor Kasol for Kasauli."""
+    if word in MISTAKES:
+        return MISTAKES[word]
+    if len(word) < 6 or word in NAMES or word in {*TERRAIN, *CLIMATE, *PROPERTY, *VAGUE, *FILLER, *STATE_NAMES}:
+        return word
+    near = sorted((distance(word, w), w) for w in CORRECT if w[0] == word[0] and abs(len(w) - len(word)) <= 2)
+    if not near or near[0][0] > (2 if len(word) >= 9 else 1) or (len(near) > 1 and near[1][0] == near[0][0]):
+        return word
+    return near[0][1]
 
 
 def _keep(d: dict, f: Filters) -> bool:
@@ -54,14 +85,19 @@ def destination(city: str) -> dict | None:
 
 def understand(req: PreviewRequest) -> Preview:
     text = re.sub(r"[^\w\s]", " ", req.query.lower())
-    words = text.split()
+    typed = text.split()
+    words = [correct(w) for w in typed]
+    text = " ".join(words)
+    fixed = [f'"{a}" as {b.title()}' for a, b in zip(typed, words) if a != b]
+    # The user sees this before the search starts, so a wrong correction can still be changed.
+    read_as = f" We read {' and '.join(fixed)}." if fixed else ""
     f = req.filters.model_copy()
     if not f.property_type:
         f.property_type = next((PROPERTY[w] for w in words if w in PROPERTY), None)
 
     def answer(kind: str, message: str, found: list[dict] = [], choices: list[Choice] = []) -> Preview:
         return Preview(
-            query=req.query, kind=req.kind, interpretation=kind, message=message, filters=f, choices=choices,
+            query=req.query, kind=req.kind, interpretation=kind, message=message + read_as, filters=f, choices=choices,
             cities=[City(city=d["city"], state=d["state"]) for d in found[:MAX_CITIES]],
         )
 

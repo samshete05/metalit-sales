@@ -3,7 +3,7 @@ import { createContext, use, useCallback, useEffect, useMemo, useRef, useState, 
 import { z } from 'zod'
 import { api, ApiError, token } from '@/lib/apiClient'
 import { read } from '@/lib/backend'
-import { isConnected } from '@/lib/config'
+import { isConnected, isSimulated } from '@/lib/config'
 import { auth } from '@/lib/supabase'
 import type { Role, User } from '@/types/domain'
 
@@ -42,10 +42,11 @@ function BackendAuth({ children }: { children: ReactNode }) {
     if (!data.session) return clear()
     const { data: me } = await read('/me', meSchema)
     account.current = data.session.user.id
+    if (!isSimulated) token.clear()
     const role: Role = me.role === 'ADMIN' ? 'admin' : 'sales'
     const email = data.session.user.email ?? ''
     // The fake API needs its own user. It never receives the Supabase token.
-    token.set(role === 'admin' ? 'demo.u1' : 'demo.u2')
+    if (isSimulated) token.set(role === 'admin' ? 'demo.u1' : 'demo.u2')
     qc.clear()
     setProblem(null)
     setUser({ id: me.id, name: me.name || email, email, role, active: true })

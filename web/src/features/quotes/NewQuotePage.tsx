@@ -11,6 +11,7 @@ import { Field, Input, Textarea } from '@/components/ui/input'
 import { useCustomer } from '@/features/customers/api'
 import { useRecord } from '@/features/leads/api'
 import { api } from '@/lib/apiClient'
+import { useProducts } from '@/lib/connections'
 import { useAction } from '@/lib/hooks'
 import type { Quote } from '@/types/domain'
 import { Totals } from './PriceTable'
@@ -28,7 +29,8 @@ type Form = z.infer<typeof schema>
 function QuoteForm({ name, email, recordId, customerId }: { name: string; email: string; recordId: string | null; customerId: string | null }) {
   const go = useNavigate()
   const create = useAction((v: Form) => api.post<Quote>('/quotes', { ...v, recordId, customerId }), (q) => `Quote ${q.number} created`)
-  const { register, control, handleSubmit, formState: { errors } } = useForm<Form>({
+  const products = useProducts()
+  const { register, control, handleSubmit, setValue, formState: { errors } } = useForm<Form>({
     resolver: zodResolver(schema),
     defaultValues: { customerName: name, email, items: [{ product: '', quantity: 1, unitPrice: 0 }], discountPct: 0, taxPct: 0, delivery: 0, validUntil: new Date(Date.now() + 30 * 864e5).toISOString().slice(0, 10), notes: '' },
   })
@@ -42,10 +44,11 @@ function QuoteForm({ name, email, recordId, customerId }: { name: string; email:
         <Field label="Email" error={errors.email?.message}>{(a) => <Input {...a} type="email" {...register('email')} />}</Field>
       </div></Panel>
       <Panel title="Products" action={<Button size="sm" onClick={() => append({ product: '', quantity: 1, unitPrice: 0 })}><Plus aria-hidden /> Add product</Button>}>
+        <datalist id="products">{products.map((p) => <option key={p.name} value={p.name} />)}</datalist>
         <ul className="space-y-4">
           {fields.map((f, i) => (
             <li key={f.id} className="grid grid-cols-2 items-start gap-3 sm:grid-cols-[1fr_110px_150px_auto]">
-              <Field label="Product" className="col-span-2 sm:col-span-1" error={errors.items?.[i]?.product?.message}>{(a) => <Input {...a} placeholder="Round fire pit, 90 cm" {...register(`items.${i}.product`)} />}</Field>
+              <Field label="Product" className="col-span-2 sm:col-span-1" error={errors.items?.[i]?.product?.message}>{(a) => <Input {...a} list="products" placeholder="Round fire pit, 90 cm" {...register(`items.${i}.product`, { onChange: (e) => { const p = products.find((x) => x.name === e.target.value); if (p) setValue(`items.${i}.unitPrice`, p.price, { shouldValidate: true }) } })} />}</Field>
               <Field label="Quantity" error={errors.items?.[i]?.quantity?.message}>{(a) => <Input {...a} type="number" min={1} {...register(`items.${i}.quantity`, num)} />}</Field>
               <Field label="Unit price (₹)" error={errors.items?.[i]?.unitPrice?.message}>{(a) => <Input {...a} type="number" min={0} step="0.01" {...register(`items.${i}.unitPrice`, num)} />}</Field>
               <Button size="icon" variant="ghost" className="sm:mt-6.5" aria-label={`Remove product ${i + 1}`} disabled={fields.length === 1} onClick={() => remove(i)}><Trash2 /></Button>

@@ -6,8 +6,9 @@ import { Load } from '@/components/shared/states'
 import { Status, words } from '@/components/shared/status'
 import { Button } from '@/components/ui/button'
 import { Panel } from '@/components/ui/card'
-import { Select, Textarea } from '@/components/ui/input'
+import { Checkbox, Select, Textarea } from '@/components/ui/input'
 import { api } from '@/lib/apiClient'
+import { useConnections } from '@/lib/connections'
 import { useAction } from '@/lib/hooks'
 import { cn, dateTime } from '@/lib/utils'
 import type { Priority, Ticket } from '@/types/domain'
@@ -15,17 +16,21 @@ import { priorities, useTicket } from './api'
 
 function View({ ticket: t }: { ticket: Ticket }) {
   const [text, setText] = useState('')
+  const [email, setEmail] = useState(false)
+  const on = useConnections()
   const change = useAction((v: Partial<Ticket>) => api.patch(`/tickets/${t.id}`, v), 'Issue updated')
-  const reply = useAction((v: string) => api.post(`/tickets/${t.id}/replies`, { text: v }), 'Reply sent')
+  const reply = useAction((v: string) => api.post(`/tickets/${t.id}/replies`, { text: v, email }), email ? 'Saved. The email leaves in about a minute' : 'Reply saved')
   return (
     <>
       <PageHead title={t.subject} text={`${t.number}, ${t.customerName}`} simulated actions={<Button variant={t.status === 'open' ? 'primary' : 'outline'} disabled={change.isPending} onClick={() => change.mutate({ status: t.status === 'open' ? 'closed' : 'open' })}>{t.status === 'open' ? 'Close issue' : 'Reopen issue'}</Button>}><Status value={t.status} /><Status value={t.priority} /></PageHead>
       <div className="grid items-start gap-5 lg:grid-cols-[1fr_280px]">
         <Panel title="Conversation">
-          <ol className="space-y-3">{t.messages.map((m) => <li key={m.id} className={cn('rounded-md border p-3', m.from === 'team' ? 'ml-6 border-primary/30 bg-primary-soft' : 'mr-6 bg-background')}><p className="mb-1 text-[13px] text-muted-foreground">{m.author}, {dateTime(m.at)}</p><p className="whitespace-pre-wrap break-words">{m.text}</p></li>)}</ol>
+          <ol className="space-y-3">{t.messages.map((m) => <li key={m.id} className={cn('rounded-md border p-3', m.from === 'team' ? 'ml-6 border-primary/30 bg-primary-soft' : 'mr-6 bg-background')}><p className="mb-1 text-[13px] text-muted-foreground">{m.author}, {dateTime(m.at)}{m.emailed && ', also emailed'}</p><p className="whitespace-pre-wrap break-words">{m.text}</p></li>)}</ol>
           {t.status === 'open' ? (
             <form className="mt-4 space-y-2 border-t pt-4" onSubmit={(e) => { e.preventDefault(); if (text.trim()) reply.mutate(text, { onSuccess: () => setText('') }) }}>
-              <Textarea aria-label="Your reply" placeholder="Reply to the customer" value={text} onChange={(e) => setText(e.target.value)} /><Button type="submit" variant="primary" disabled={!text.trim() || reply.isPending}>Send reply</Button>
+              <Textarea aria-label="Your reply" placeholder="Reply to the customer" value={text} onChange={(e) => setText(e.target.value)} />
+              {on && <label className="flex w-fit items-center gap-2"><Checkbox checked={email} disabled={!on.email} onChange={(e) => setEmail(e.target.checked)} /> Also email this to the customer{!on.email && ' (email is not connected yet)'}</label>}
+              <Button type="submit" variant="primary" disabled={!text.trim() || reply.isPending}>{on && !email ? 'Save reply' : 'Send reply'}</Button>
             </form>
           ) : <p className="mt-4 border-t pt-4 text-muted-foreground">This issue is closed. Reopen it to reply.</p>}
         </Panel>

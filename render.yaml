@@ -1,0 +1,84 @@
+# The research engine on Render. The steps are in README.md, "Put it online".
+# This file holds no secret. Render asks for the values marked "sync: false" and keeps them.
+services:
+  - type: web
+    name: metalit-engine
+    runtime: python
+    rootDir: engine
+    region: singapore # The nearest one to India. It cannot be changed later.
+    plan: 0.5c-512mb # The smallest paid plan. The free plan cannot have a disk, so it loses results.
+    autoDeployTrigger: "off" # A new version goes online only when a person presses Deploy.
+    buildCommand: pip install -r requirements.txt
+    # One worker only. The queue lives in its memory, so a second worker would run searches twice.
+    startCommand: uvicorn app.main:app --host 0.0.0.0 --port $PORT --workers 1
+    healthCheckPath: /health
+    # Searches, results, the queue and the daily limits are kept here.
+    disk:
+      name: engine-data
+      mountPath: /var/data
+      sizeGB: 1
+    envVars:
+      - key: PYTHON_VERSION
+        value: 3.12.10
+      - key: TZ # The daily limits start again at midnight in India.
+        value: Asia/Kolkata
+      - key: ENGINE_DB
+        value: /var/data/engine.db
+      - key: ALLOWED_ORIGINS
+        value: https://admin.metalit.in,https://metalit-sales.vercel.app
+      - key: SUPABASE_URL
+        value: https://ghkxtbakroqoatpuqius.supabase.co
+      - key: BACKEND_URL
+        value: https://metalitos.onrender.com/api/v1
+      - key: SUPABASE_PUBLISHABLE_KEY
+        sync: false
+      - key: GOOGLE_PLACES_KEY
+        sync: false
+      # Leave a value empty when you do not have it yet. That part stays off, and Settings says so.
+      # After the Brave key is added, the daily search for events and magazines starts by itself.
+      - key: BRAVE_SEARCH_KEY
+        sync: false
+      - key: PUBLIC_URL
+        sync: false
+      - key: EMAIL_ADDRESS
+        sync: false
+      - key: EMAIL_PASSWORD
+        sync: false
+      - key: SMTP_HOST
+        sync: false
+      - key: IMAP_HOST
+        sync: false
+      - key: META_VERIFY_TOKEN
+        sync: false
+      - key: WHATSAPP_PHONE_ID
+        sync: false
+      - key: WHATSAPP_TOKEN
+        sync: false
+      - key: WHATSAPP_APP_SECRET
+        sync: false
+      - key: INSTAGRAM_ID
+        sync: false
+      - key: INSTAGRAM_TOKEN
+        sync: false
+      - key: INSTAGRAM_APP_SECRET
+        sync: false
+      - key: PLIVO_AUTH_ID
+        sync: false
+      - key: PLIVO_AUTH_TOKEN
+        sync: false
+      - key: PLIVO_NUMBER
+        sync: false
+      - key: TEAM_PHONE
+        sync: false
+      - key: OWNER_PHONES
+        sync: false
+      - key: LLM_PROVIDER
+        value: rules
+      - key: DAILY_LIMIT_GOOGLE
+        value: "100"
+      - key: SEARCHES_PER_USER_PER_DAY
+        value: "10"
+      - key: OPEN_SEARCHES_PER_USER
+        value: "2"
+      - key: SEARCHES_AT_ONCE
+        value: "1"

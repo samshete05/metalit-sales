@@ -151,7 +151,7 @@ const backend: HttpHandler[] = [
     const outcome = need(body.outcome, 'Choose what happened') as CallOutcome
     c.log.unshift({ at: iso(), by: user.name, outcome, note: String(body.note ?? '') })
     c.nextCallAt = body.nextCallAt || null
-    const r = record(c.recordId)
+    const r = record(c.recordId!)
     log(r, 'call', `Call: ${outcome.replaceAll('_', ' ')}${body.note ? `. ${body.note}` : ''}`, user.name)
     if (outcome === 'interested' && r.kind === 'hotel' && r.stage !== 'won') setStage(r, 'interested', user.name)
     if (outcome === 'interested') stopFollowUps(db, r.id, 'Interested on a call')
@@ -282,7 +282,7 @@ const backend: HttpHandler[] = [
 
 /* The demo copy of the Python engine. In live mode the real engine answers instead. */
 const searches: HttpHandler[] = [
-  on('get', '/health', null, () => ({ ok: true, google: false, brave: false, llm: 'demo' }), engineUrl),
+  on('get', '/status', null, () => ({ ok: true, google: false, brave: false, llm: 'demo' }), engineUrl),
   on('post', '/searches/preview', null, ({ body }) => understand(body.query, body.kind, body.filters), engineUrl),
   on('get', '/searches', null, () => db.searches.map((s) => progress(s)), engineUrl),
   on('post', '/searches', null, ({ body }) => {

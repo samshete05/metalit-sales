@@ -24,6 +24,8 @@ def db() -> sqlite3.Connection:
             CREATE TABLE IF NOT EXISTS records (id TEXT PRIMARY KEY, body TEXT);
             CREATE TABLE IF NOT EXISTS results (search_id TEXT, record_id TEXT, PRIMARY KEY (search_id, record_id));
             CREATE TABLE IF NOT EXISTS usage (day TEXT, service TEXT, used INTEGER, PRIMARY KEY (day, service));
+            CREATE TABLE IF NOT EXISTS owners (search_id TEXT PRIMARY KEY, user_id TEXT);
+            CREATE TABLE IF NOT EXISTS user_usage (day TEXT, user_id TEXT, what TEXT, used INTEGER, PRIMARY KEY (day, user_id, what));
             """
         )
     return _db
@@ -55,11 +57,56 @@ def list_searches() -> list[Search]:
     return [Search.model_validate_json(r[0]) for r in rows]
 
 
+def open_searches() -> list[Search]:
+    """Every search that is waiting or running, oldest first."""
+    with _lock:
+        rows = db().execute(
+            "SELECT body FROM searches WHERE json_extract(body, '$.status') IN ('queued', 'running') ORDER BY created, rowid"
+        ).fetchall()
+    return [Search.model_validate_json(r[0]) for r in rows]
+
+
+def set_owner(search_id: str, user_id: str) -> None:
+    with _lock, db() as c:
+        c.execute("INSERT OR REPLACE INTO owners VALUES (?,?)", (search_id, user_id))
+
+
+def owner(search_id: str) -> str | None:
+    with _lock:
+        row = db().execute("SELECT user_id FROM owners WHERE search_id=?", (search_id,)).fetchone()
+    return row[0] if row else None
+
+
+def take(user_id: str, what: str, limit: int) -> bool:
+    """Count one use for this user today. False when today's limit is used up."""
+    today = date.today().isoformat()
+    with _lock, db() as c:
+        row = c.execute("SELECT used FROM user_usage WHERE day=? AND user_id=? AND what=?", (today, user_id, what)).fetchone()
+        used = row[0] if row else 0
+        if used >= limit:
+            return False
+        c.execute("INSERT OR REPLACE INTO user_usage VALUES (?,?,?,?)", (today, user_id, what, used + 1))
+        return True
+
+
+def used_today(user_id: str, what: str) -> int:
+    with _lock:
+        row = db().execute("SELECT used FROM user_usage WHERE day=? AND user_id=? AND what=?", (date.today().isoformat(), user_id, what)).fetchone()
+    return row[0] if row else 0
+
+
 def save_record(r: Record, search_id: str | None = None) -> None:
     with _lock, db() as c:
         c.execute("INSERT OR REPLACE INTO records VALUES (?,?)", (r.id, r.model_dump_json()))
         if search_id:
             c.execute("INSERT OR IGNORE INTO results VALUES (?,?)", (search_id, r.id))
+
+
+def keep_results(search_id: str, ids: list[str]) -> None:
+    """Take every other record out of this search. The records themselves stay."""
+    marks = ",".join("?" * len(ids))
+    with _lock, db() as c:
+        c.execute(f"DELETE FROM results WHERE search_id=? AND record_id NOT IN ({marks})", (search_id, *ids))
 
 
 def get_record(record_id: str) -> Record | None:
@@ -73,6 +120,13 @@ def results(search_id: str) -> list[Record]:
         rows = db().execute(
             "SELECT body FROM records JOIN results ON records.id=results.record_id WHERE search_id=?", (search_id,)
         ).fetchall()
+    return [Record.model_validate(json.loads(r[0])) for r in rows]
+
+
+def all_results() -> list[Record]:
+    """Every record that a finished search kept."""
+    with _lock:
+        rows = db().execute("SELECT body FROM records WHERE id IN (SELECT record_id FROM results) ORDER BY rowid").fetchall()
     return [Record.model_validate(json.loads(r[0])) for r in rows]
 
 

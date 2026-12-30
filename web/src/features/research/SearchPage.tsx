@@ -1,23 +1,24 @@
 import { Check, LoaderCircle, RotateCcw, Square } from 'lucide-react'
 import { Link, useNavigate, useParams } from 'react-router'
-import { factOf, showValue } from '@/components/record/parts'
+import { contactFound, contactOwner, factOf, showValue } from '@/components/record/parts'
 import { DataTable, type Column } from '@/components/shared/data-table'
 import { PageHead } from '@/components/shared/page'
 import { Empty, Load, Problem } from '@/components/shared/states'
 import { Score, Status } from '@/components/shared/status'
 import { Button } from '@/components/ui/button'
 import { Card } from '@/components/ui/card'
-import { isConnected } from '@/lib/config'
+import { isSimulated } from '@/lib/config'
 import { cn, dateTime } from '@/lib/utils'
 import type { ResearchRecord, Search } from '@/types/domain'
 import { useResults, useSearch, useStart, useStop } from './api'
-import { kindName, ProgressBar, stepText } from './parts'
+import { needsCheck } from './logic'
+import { isOpen, kindName, ProgressBar, stepText } from './parts'
 
 const steps = ['finding', 'reading', 'checking', 'ranking'] as const
 const label = { finding: 'Finding', reading: 'Reading', checking: 'Checking', ranking: 'Ranking' }
 
 function Steps({ search: s }: { search: Search }) {
-  const at = s.step === 'finished' ? steps.length : steps.indexOf(s.step)
+  const at = s.step === 'finished' ? steps.length : s.status === 'queued' ? -1 : steps.indexOf(s.step)
   return (
     <ol className="mb-4 grid grid-cols-2 gap-2 sm:grid-cols-4">
       {steps.map((x, i) => {
@@ -33,16 +34,33 @@ function Steps({ search: s }: { search: Search }) {
   )
 }
 
-const link = (r: ResearchRecord) => `/${r.kind === 'hotel' ? 'leads' : 'events'}/${r.id}`
+/** A result that is not suitable is never saved, so it opens in Research. */
+const link = (r: ResearchRecord, search: string) => (isSimulated || r.outcome !== 'rejected' ? `/${r.kind === 'hotel' ? 'leads' : 'events'}/${r.id}` : `/research/${search}/${r.id}`)
+function Name({ record: r }: { record: ResearchRecord }) {
+  const { id = '' } = useParams()
+  return <Link className="font-medium hover:text-primary" to={link(r, id)}>{r.name}</Link>
+}
 const common: Column<ResearchRecord>[] = [
   { id: 'rank', header: 'Rank', enableSorting: false, cell: ({ row }) => row.index + 1 },
-  { accessorKey: 'name', header: 'Name', cell: ({ row }) => <Link className="font-medium hover:text-primary" to={link(row.original)}>{row.original.name}</Link> },
+  { accessorKey: 'name', header: 'Name', cell: ({ row }) => <Name record={row.original} /> },
 ]
 const fact = (key: string, header: string): Column<ResearchRecord> => ({
   id: key, header, accessorFn: (r) => String(factOf(r, key)?.value ?? ''), cell: ({ row }) => { const f = factOf(row.original, key); return f ? showValue(f) : 'Not found' },
 })
+/** The best contact itself, so nobody has to open every hotel to find it. */
+function BestContact({ record: r }: { record: ResearchRecord }) {
+  const c = r.contacts[0]
+  if (!c || r.kind !== 'hotel') return <Status value={contactFound(c)} />
+  return (
+    <div className="space-y-0.5">
+      {c.name && <p>{c.name}, {c.role}</p>}
+      <p className="break-all">{c.email ?? c.phone}</p>
+      <Status value={contactOwner(c)} />
+    </div>
+  )
+}
 const last: Column<ResearchRecord>[] = [
-  { id: 'contact', header: 'Contact', enableSorting: false, cell: ({ row }) => <Status value={row.original.contacts[0]?.status ?? 'not_found'} /> },
+  { id: 'contact', header: 'Contact', enableSorting: false, cell: ({ row }) => <BestContact record={row.original} /> },
   { accessorKey: 'score', header: 'Score', cell: ({ row }) => <Score value={row.original.score} /> },
   { accessorKey: 'outcome', header: 'Result', cell: ({ row }) => <div><Status value={row.original.outcome} />{row.original.outcomeReason && <p className="mt-1 text-[13px] text-muted-foreground">{row.original.outcomeReason}</p>}</div> },
 ]
@@ -55,11 +73,12 @@ const columns = {
 
 function Results({ search: s }: { search: Search }) {
   return (
-    <Load query={useResults(s.id, s.status !== 'running')}>
+    <Load query={useResults(s.id, !isOpen(s))}>
       {(rows) => (
         <>
           <h2 className="mb-1">Ranked results</h2>
-          {rows.length > 0 && <p className="mb-3 text-muted-foreground">{isConnected ? 'These are not saved to the backend yet, because its imports are switched off.' : `Saved to ${s.kind === 'hotel' ? 'Leads' : 'Events and magazines'}.`} Open one to see its proof and contacts.</p>}
+          {rows.length > 0 && <p className="mb-3 text-muted-foreground">Saved to {s.kind === 'hotel' ? 'Leads' : 'Events and magazines'}. Open one to see its proof and contacts.</p>}
+          {rows.some(needsCheck) && <p role="status" className="mb-3 rounded-md bg-warning-soft px-3 py-2 text-warning">This is an older search. Some contacts may belong to another hotel of the same group. Press Run again to get the right ones.</p>}
           <DataTable label="Results" name={(r) => r.name} rows={rows} columns={columns[s.kind]} empty={<Empty title="Nothing suitable was found" text="Try another city, or remove a filter." action={<Button asChild><Link to="/research">Change the search</Link></Button>} />} />
         </>
       )}
@@ -80,7 +99,7 @@ export default function SearchPage() {
           <>
             <PageHead
               title={s.query} text={`${kindName[s.kind]}${s.cities.length ? ` in ${s.cities.join(', ')}` : ''}. Started ${dateTime(s.createdAt)}.`}
-              actions={s.status === 'running'
+              actions={isOpen(s)
                 ? <Button variant="danger" disabled={stop.isPending} onClick={() => stop.mutate(s.id)}><Square aria-hidden /> Stop</Button>
                 : <Button disabled={start.isPending} onClick={again}><RotateCcw aria-hidden /> {s.status === 'failed' ? 'Retry' : 'Run again'}</Button>}
             >
@@ -94,7 +113,7 @@ export default function SearchPage() {
                   <ProgressBar search={s} />
                   {s.notes.length > 0 && <ul className="mt-3 list-disc space-y-0.5 pl-5 text-[13px] text-muted-foreground">{s.notes.map((n) => <li key={n}>{n}</li>)}</ul>}
                 </Card>
-                {s.status !== 'running' && <Results search={s} />}
+                {!isOpen(s) && <Results search={s} />}
               </>
             )}
           </>

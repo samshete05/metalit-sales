@@ -19,8 +19,13 @@ export const contactSchema = z.object({
   role: z.string(),
   email: z.string().nullable(),
   phone: z.string().nullable(),
+  // Whose contact it is. Missing in older searches, which never checked it
+  belongsTo: z.enum(['hotel', 'group']).nullish(),
   status: z.enum(['verified', 'likely', 'unverified']),
   sourceUrl: z.string().nullable(),
+  // Missing in searches that were saved by an older engine
+  sourceSentences: z.array(z.string()).optional(),
+  confirmedByPerson: z.boolean().optional(),
   checkedAt: z.string(),
 })
 export const recordSchema = z.object({
@@ -34,7 +39,7 @@ export const recordSchema = z.object({
   facts: z.array(factSchema),
   contacts: z.array(contactSchema),
   score: z.number(),
-  scoreReasons: z.array(z.object({ label: z.string(), points: z.number(), max: z.number() })),
+  scoreReasons: z.array(z.object({ label: z.string(), points: z.number(), max: z.number(), why: z.string().nullish(), sourceUrl: z.string().nullish() })),
   outcome: z.enum(['suitable', 'review', 'rejected']),
   outcomeReason: z.string().nullable(),
   checkedAt: z.string(),
@@ -62,11 +67,13 @@ export const searchSchema = z.object({
   cities: z.array(z.string()),
   filters: filtersSchema,
   limit: z.number(),
-  status: z.enum(['running', 'done', 'stopped', 'failed']),
+  status: z.enum(['queued', 'running', 'done', 'stopped', 'failed']),
   step: z.enum(['finding', 'reading', 'checking', 'ranking', 'finished']),
   counts: z.object({ found: z.number(), checked: z.number(), skipped: z.number(), suitable: z.number(), review: z.number() }),
   error: z.string().nullable(),
   notes: z.array(z.string()),
+  // While queued: how many searches must finish first
+  ahead: z.number().optional(),
   createdAt: z.string(),
   finishedAt: z.string().nullable(),
 })
@@ -80,7 +87,7 @@ export type Preview = z.infer<typeof previewSchema>
 export type Search = z.infer<typeof searchSchema>
 export type SearchInput = { query: string; kind: Kind; cities: string[]; filters: Filters; limit: number }
 
-/* ---------- Data that Shreyash's backend sends. ---------- */
+/* ---------- The office: data that the engine keeps for the team. The demo sends the same. ---------- */
 
 export type Role = 'admin' | 'sales' | 'support'
 export type User = { id: string; name: string; email: string; role: Role; active: boolean }
@@ -144,11 +151,16 @@ export type Sequence = {
 export type CallOutcome = 'no_answer' | 'call_back' | 'interested' | 'not_interested' | 'wrong_number'
 export type Call = {
   id: string
-  recordId: string
+  /** Null when an unknown number called Metalit. */
+  recordId: string | null
   recordName: string
   contactName: string
   phone: string
   nextCallAt: string | null
+  /** Why it is in the list, such as a missed call. */
+  reason?: string
+  /** The last call through Plivo. */
+  last?: { at: string; by: string; status: 'ringing' | 'connecting' | 'talked' | 'no_answer' | 'team_no_answer' | 'failed' } | null
   log: { at: string; by: string; outcome: CallOutcome; note: string }[]
 }
 
@@ -162,7 +174,11 @@ export type Message = {
   to: string
   bodyText: string
   sentAt: string
-  status: 'scheduled' | 'sent' | 'received'
+  status: 'scheduled' | 'sending' | 'sent' | 'received' | 'failed' | 'cancelled'
+  /** Why it was not delivered. */
+  problem?: string | null
+  /** Written by the website itself. */
+  auto?: boolean
 }
 export type Conversation = {
   id: string
@@ -191,6 +207,7 @@ export type Customer = {
   email: string
   phone: string
   address: string
+  gstin?: string
   recordId: string | null
   createdAt: string
 }
@@ -221,7 +238,8 @@ export type Order = Priced & {
   customerName: string
   status: OrderStatus
   payment: PaymentStatus
-  invoice: { number: string; date: string } | null
+  /** The demo's sample invoice has no seller and no buyer. */
+  invoice: { number: string; date: string; seller?: Company; buyer?: Pick<Customer, 'name' | 'contactName' | 'address' | 'email' | 'gstin'> } | null
   courier: string
   tracking: string
   createdAt: string
@@ -240,12 +258,27 @@ export type Ticket = {
   status: 'open' | 'closed'
   assigneeId: string | null
   createdAt: string
-  messages: { id: string; from: 'customer' | 'team'; author: string; text: string; at: string }[]
+  messages: { id: string; from: 'customer' | 'team'; author: string; text: string; at: string; emailed?: boolean }[]
 }
 
 export type Template = { kind: Kind; subject: string; body: string; followUp: string }
 export type Weights = Record<Kind, Record<string, number>>
-export type Settings = {
+export type Company = { name: string; address: string; gstin: string; phone: string; email: string; bank: string }
+export type Product = { name: string; price: number }
+export type Automation = {
+  leads: boolean
+  leadCities: string[]
+  citiesPerDay: number
+  events: boolean
+  eventCities: string[]
+  followUps: boolean
+  autoReply: boolean
+  orderUpdates: boolean
+}
+export type Connections = Record<'email' | 'whatsapp' | 'instagram' | 'plivo' | 'brave' | 'google', boolean> & { mailProblem: string | null; mailReadAt: string | null; automation: Automation }
+/** The parts that only the real engine has. */
+export type LiveSettings = { company: Company; automation: Automation; products: Product[]; cities: string[]; hooks: { meta: string; plivo: string } | null }
+export type Settings = Partial<LiveSettings> & {
   users: User[]
   templates: Template[]
   weights: Weights

@@ -9,8 +9,10 @@ import { Button } from '@/components/ui/button'
 import { Card } from '@/components/ui/card'
 import { Field, Input } from '@/components/ui/input'
 import { api } from '@/lib/apiClient'
-import { isConnected } from '@/lib/config'
+import { isConnected, isSimulated } from '@/lib/config'
+import { FIRST_PAGE } from '@/lib/roles'
 import { auth, linkError } from '@/lib/supabase'
+import { SLOW, useSlow } from '@/components/shared/states'
 import { useAuth } from './auth'
 
 const Frame = ({ title, children }: { title: string; children: ReactNode }) => {
@@ -26,18 +28,19 @@ const Frame = ({ title, children }: { title: string; children: ReactNode }) => {
   )
 }
 
+/** Without the backend there is no real data, so nothing opens. */
+export const NotConnected = () => (
+  <Frame title="Not connected"><p role="alert">The website is not connected to the backend, so there is no real data to show. Fill in the backend address and the Supabase values in the website settings, then start it again.</p></Frame>
+)
+
 const login = z.object({ email: z.email('Type your full email'), password: z.string().min(1, 'Type your password') })
 export function LoginPage() {
   const { user, signIn } = useAuth()
-  const from = (useLocation().state as { from?: string } | null)?.from ?? '/'
+  const from = (useLocation().state as { from?: string } | null)?.from ?? FIRST_PAGE
   const [show, setShow] = useState(false)
   const { register, handleSubmit, setError, formState: { errors, isSubmitting } } = useForm({ resolver: zodResolver(login), defaultValues: { email: '', password: '' } })
-  const [slow, setSlow] = useState(false)
-  useEffect(() => {
-    if (!isSubmitting) return
-    const t = setTimeout(() => setSlow(true), 5000)
-    return () => { clearTimeout(t); setSlow(false) }
-  }, [isSubmitting])
+  const slow = useSlow(isSubmitting)
+  if (!isConnected && !isSimulated) return <NotConnected />
   if (user) return <Navigate to={from} replace />
   return (
     <Frame title="Sign in">
@@ -56,7 +59,7 @@ export function LoginPage() {
         {linkError && !errors.root && <p role="alert" className="text-danger">{linkError}. Use "Forgot password?" to get a new link.</p>}
         {errors.root && <p role="alert" className="text-danger">{errors.root.message}</p>}
         <Button type="submit" variant="primary" className="w-full" disabled={isSubmitting}>{isSubmitting ? 'Signing in' : 'Sign in'}</Button>
-        {slow && <p role="status" className="text-[13px] text-muted-foreground">The server may be starting. This can take about a minute.</p>}
+        {slow && <p role="status" className="text-[13px] text-muted-foreground">{SLOW}</p>}
         <Link to="/reset-password" className="link block text-center">Forgot password?</Link>
       </form>
       {!isConnected && (
@@ -110,7 +113,7 @@ export function SetPasswordPage() {
     const { error } = await auth().updateUser({ password })
     if (error) return setError('root', { message: error.message })
     toast.success('Password saved')
-    setTimeout(() => window.location.assign('/'), 800)
+    setTimeout(() => window.location.assign(FIRST_PAGE), 800)
   }
   return (
     <Frame title="Set your password">

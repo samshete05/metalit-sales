@@ -15,9 +15,10 @@ import { useUser } from '@/features/auth/auth'
 import { useHealth } from '@/features/research/api'
 import { kindName } from '@/features/research/parts'
 import { api } from '@/lib/apiClient'
-import { isLive } from '@/lib/config'
+import { isLive, isSimulated } from '@/lib/config'
 import { useAction, useFilter } from '@/lib/hooks'
 import type { Kind, Role, Settings, Template, User, Weights } from '@/types/domain'
+import { AutomationTab, BusinessTab, ProductsTab, Webhooks } from './LiveTabs'
 
 const roles: [Role, string][] = [['admin', 'Admin'], ['sales', 'Sales'], ['support', 'Support']]
 const schema = z.object({ name: z.string().trim().min(1, 'Type a name'), email: z.email('Type a full email'), role: z.enum(['admin', 'sales', 'support']) })
@@ -51,14 +52,28 @@ function Users({ users }: { users: User[] }) {
     </div>
   )
 }
+/** Real people sign in through Shreyash's backend, so they are added and removed there. */
+const People = ({ users }: { users: User[] }) => (
+  <div className="space-y-3">
+    <Card className="overflow-x-auto">
+      <table className="w-full text-left">
+        <thead className="border-b bg-background text-[13px] text-muted-foreground"><tr>{['Name', 'Role'].map((h) => <th key={h} scope="col" className="px-4 py-2.5 font-medium">{h}</th>)}</tr></thead>
+        <tbody>{users.map((u) => <tr key={u.id} className="border-b last:border-0"><td className="px-4 py-2.5 font-medium">{u.name}</td><td className="px-4">{roles.find(([v]) => v === u.role)?.[1]}</td></tr>)}</tbody>
+      </table>
+    </Card>
+    <p className="text-muted-foreground">A person appears here after the first sign in. To add or remove somebody, ask Shreyash, because the logins are kept in the shared backend.</p>
+  </div>
+)
 const access: [string, boolean, boolean, boolean][] = [
   ['Research, Review, Leads, Events', true, true, false], ['Write emails', true, true, false], ['Approve and send first emails', true, false, false],
   ['Inbox, Customers, Orders, Support', true, true, true], ['Quotes', true, true, false], ['Settings', true, false, false],
 ]
+/** The real backend has admins and members only. */
+const shownRoles = isSimulated ? roles : roles.slice(0, 2)
 const Roles = () => (
   <Card className="overflow-x-auto"><table className="w-full text-left">
-    <thead className="border-b bg-background text-[13px] text-muted-foreground"><tr><th scope="col" className="px-4 py-2.5 font-medium">What they can use</th>{roles.map(([v, l]) => <th key={v} scope="col" className="px-4 font-medium">{l}</th>)}</tr></thead>
-    <tbody>{access.map(([name, ...can]) => <tr key={name} className="border-b last:border-0"><th scope="row" className="px-4 py-3 font-normal">{name}</th>{can.map((ok, i) => <td key={i} className="px-4">{ok ? <Check className="size-4 text-success" aria-label="Yes" /> : <Minus className="size-4 text-muted-foreground" aria-label="No" />}</td>)}</tr>)}</tbody>
+    <thead className="border-b bg-background text-[13px] text-muted-foreground"><tr><th scope="col" className="px-4 py-2.5 font-medium">What they can use</th>{shownRoles.map(([v, l]) => <th key={v} scope="col" className="px-4 font-medium">{l}</th>)}</tr></thead>
+    <tbody>{access.map(([name, ...can]) => <tr key={name} className="border-b last:border-0"><th scope="row" className="px-4 py-3 font-normal">{name}</th>{can.slice(0, shownRoles.length).map((ok, i) => <td key={i} className="px-4">{ok ? <Check className="size-4 text-success" aria-label="Yes" /> : <Minus className="size-4 text-muted-foreground" aria-label="No" />}</td>)}</tr>)}</tbody>
   </table></Card>
 )
 function TemplateForm({ template }: { template: Template }) {
@@ -94,7 +109,7 @@ function Scoring({ weights }: { weights: Weights }) {
     </form>
   )
 }
-function Connections({ list }: { list: Settings['integrations'] }) {
+function Connections({ list, hooks }: { list: Settings['integrations']; hooks: Settings['hooks'] }) {
   const h = useHealth()
   const engine: Record<string, boolean | undefined> = { 'Google Places': h.data?.google, 'Brave Search': h.data?.brave }
   return (
@@ -107,22 +122,26 @@ function Connections({ list }: { list: Settings['integrations'] }) {
         </Card>
       )}
       {list.map((i) => { const on = engine[i.name] ?? i.connected; return <Card key={i.name} className="flex flex-wrap items-center justify-between gap-2 p-4"><div><p className="font-medium">{i.name}</p><p className="text-muted-foreground">{i.note}</p></div><Badge tone={on ? 'success' : 'neutral'}>{on ? 'Connected' : 'Not connected'}</Badge></Card> })}
+      {hooks !== undefined && <Webhooks hooks={hooks} />}
       <p className="text-muted-foreground">Keys are never shown or typed here. They stay on the server.</p>
     </div>
   )
 }
 export default function SettingsPage() {
-  const [tab, setTab] = useFilter('tab', 'users')
+  const [tab, setTab] = useFilter('tab', isSimulated ? 'users' : 'automation')
   const q = useQuery({ queryKey: ['settings'], queryFn: () => api.get<Settings>('/settings') })
   return (
     <>
       <PageHead title="Settings" text="Only admins can change these." simulated />
       <Load query={q}>
         {(s) => (
-          <Tabs value={tab} onChange={setTab} items={[['users', 'Users'], ['roles', 'Roles'], ['templates', 'Templates'], ['scoring', 'Scoring'], ['connections', 'Connections']].map(([value, label]) => ({ value, label }))}>
-            <TabPanel value="users" tabIndex={-1}><Users users={s.users} /></TabPanel><TabPanel value="roles" tabIndex={-1}><Roles /></TabPanel>
+          <Tabs value={tab} onChange={setTab} items={[...(s.automation ? [['automation', 'Automation'], ['business', 'Business'], ['products', 'Products']] : []), ['users', 'Users'], ['roles', 'Roles'], ['templates', 'Templates'], ['scoring', 'Scoring'], ['connections', 'Connections']].map(([value, label]) => ({ value, label }))}>
+            {s.automation && <TabPanel value="automation" tabIndex={-1}><AutomationTab automation={s.automation} cities={s.cities ?? []} /></TabPanel>}
+            {s.company && <TabPanel value="business" tabIndex={-1}><BusinessTab company={s.company} /></TabPanel>}
+            {s.products && <TabPanel value="products" tabIndex={-1}><ProductsTab products={s.products} /></TabPanel>}
+            <TabPanel value="users" tabIndex={-1}>{isSimulated ? <Users users={s.users} /> : <People users={s.users} />}</TabPanel><TabPanel value="roles" tabIndex={-1}><Roles /></TabPanel>
             <TabPanel value="templates" tabIndex={-1}><p className="mb-3 text-muted-foreground">These words are filled in for you: {'{{name}}, {{city}}, {{sender}}, {{fact}}'}. {'{{fact}}'} is a confirmed sentence from the hotel's website.</p><div className="grid items-start gap-5 lg:grid-cols-2">{s.templates.map((t) => <TemplateForm key={t.kind} template={t} />)}</div></TabPanel>
-            <TabPanel value="scoring" tabIndex={-1}><Scoring weights={s.weights} /></TabPanel><TabPanel value="connections" tabIndex={-1}><Connections list={s.integrations} /></TabPanel>
+            <TabPanel value="scoring" tabIndex={-1}><Scoring weights={s.weights} /></TabPanel><TabPanel value="connections" tabIndex={-1}><Connections list={s.integrations} hooks={s.hooks} /></TabPanel>
           </Tabs>
         )}
       </Load>

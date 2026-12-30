@@ -34,8 +34,15 @@ class Contact(Model):
     role: str = "General contact"
     email: str | None = None
     phone: str | None = None
+    # "hotel": the page shows it for this hotel. "group": for the whole group, or the page does not say. None: not checked yet.
+    belongs_to: Literal["hotel", "group"] | None = None
+    # What code could check. "verified" means: shown on the official website, and the email domain or number works.
     status: ContactStatus = "unverified"
+    # The engine never sets this. Only a person who really checked the contact may.
+    confirmed_by_person: bool = False
     source_url: str | None = None
+    # The exact lines of that page with the name, the email and the phone number.
+    source_sentences: list[str] = []
     checked_at: str = Field(default_factory=now)
 
 
@@ -43,6 +50,9 @@ class ScoreReason(Model):
     label: str
     points: int
     max: int
+    # The sentence that earned the points, and its page.
+    why: str | None = None
+    source_url: str | None = None
 
 
 class Record(Model):
@@ -124,10 +134,12 @@ class Search(Model):
     cities: list[str]
     filters: Filters
     limit: int
-    status: Literal["running", "done", "stopped", "failed"] = "running"
+    status: Literal["queued", "running", "done", "stopped", "failed"] = "running"
     step: Literal["finding", "reading", "checking", "ranking", "finished"] = "finding"
     counts: Counts = Counts()
     error: str | None = None
     notes: list[str] = []
+    # Only while queued: how many searches must finish first.
+    ahead: int = 0
     created_at: str = Field(default_factory=now)
     finished_at: str | None = None

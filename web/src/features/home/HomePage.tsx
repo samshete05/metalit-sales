@@ -2,6 +2,7 @@ import { ArrowRight, CalendarDays } from 'lucide-react'
 import { Link } from 'react-router'
 import { Bar, BarChart, LabelList, ResponsiveContainer, XAxis, YAxis } from 'recharts'
 import { factOf, showValue } from '@/components/record/parts'
+import { Notice } from '@/components/shared/notice'
 import { PageHead } from '@/components/shared/page'
 import { Empty, Load } from '@/components/shared/states'
 import { Score, words } from '@/components/shared/status'
@@ -10,6 +11,7 @@ import { Panel } from '@/components/ui/card'
 import { useUser } from '@/features/auth/auth'
 import { useSearches } from '@/features/research/api'
 import { ProgressBar, stepText } from '@/features/research/parts'
+import { useConnections } from '@/lib/connections'
 import { useSummary } from './api'
 
 function Tile({ label, value, to }: { label: string; value: number; to: string }) {
@@ -44,9 +46,12 @@ function Running() {
 export default function HomePage() {
   const user = useUser()
   const finding = user.role !== 'support'
+  const on = useConnections()
+  const missing = on ? ([['email', 'Email'], ['plivo', 'Calls'], ['whatsapp', 'WhatsApp'], ['instagram', 'Instagram'], ['brave', 'Event search (Brave key)']] as const).filter(([k]) => !on[k]).map(([, name]) => name) : []
   return (
     <>
-      <PageHead title={`Hello, ${user.name.split(' ')[0]}`} text="Here is what needs your attention." simulated />
+      <PageHead title={`Hello, ${user.name.split(/[\s@]/)[0]}`} text="Here is what needs your attention." simulated />
+      {missing.length > 0 && <div className="mb-5"><Notice>Not connected yet: {missing.join(', ')}.{user.role === 'admin' && <> <Link className="link" to="/settings?tab=connections">See connections</Link></>}</Notice></div>}
       <Load query={useSummary()}>
         {(s) => (
           <div className="space-y-5">
@@ -71,7 +76,7 @@ export default function HomePage() {
                 ) : <Empty title="All done" text="Nothing needs you right now." />}
               </Panel>
               {finding && (
-                <Panel title="Top 5 events" action={<Link className="link" to="/events">All events</Link>}>
+                <Panel title="Best 5 events" action={<Link className="link" to="/events">All events</Link>}>
                   {s.topEvents.length ? (
                     <ul className="divide-y">
                       {s.topEvents.map((e) => (
@@ -84,7 +89,8 @@ export default function HomePage() {
                         </li>
                       ))}
                     </ul>
-                  ) : <Empty title="No events yet" text="Search for events to see the best ones here." action={<Button asChild><Link to="/research?kind=event">Find events</Link></Button>} />}
+                  ) : on?.brave === false ? <Empty title="Waiting for the Brave key" text="The search for events and magazines starts after the key is added to the engine." />
+                    : <Empty title="No events yet" text="Search for events to see the best ones here." action={<Button asChild><Link to="/research?kind=event">Find events</Link></Button>} />}
                 </Panel>
               )}
               {finding && <Running />}

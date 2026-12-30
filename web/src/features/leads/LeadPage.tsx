@@ -11,6 +11,10 @@ import { Panel } from '@/components/ui/card'
 import { SimulateReply } from '@/features/inbox/SimulateReply'
 import { DraftEditor } from '@/features/outreach/DraftEditor'
 import { useCheckAgain } from '@/features/research/api'
+import { FindContacts } from '@/features/research/FindContacts'
+import { needsCheck } from '@/features/research/logic'
+import { Suggestions } from '@/features/research/Suggestions'
+import { isSimulated } from '@/lib/config'
 import { useFilter } from '@/lib/hooks'
 import { date, safeUrl } from '@/lib/utils'
 import type { Saved } from '@/types/domain'
@@ -47,6 +51,7 @@ function Lead({ lead: r }: { lead: Saved }) {
       >
         <Score value={r.score} /><Status value={r.stage} /><Flags doNotContact={r.doNotContact} reason={r.stage === 'lost' ? r.rejectedReason : null} />
       </PageHead>
+      {!isSimulated && needsCheck(r) && <FindContacts id={r.id} />}
       {open && <div className="mb-5"><DraftEditor recordId={r.id} onClose={() => setEmail('')} /></div>}
       <div className="grid items-start gap-5 lg:grid-cols-[260px_minmax(0,1fr)_300px]">
         <Panel title="Property">
@@ -56,8 +61,8 @@ function Lead({ lead: r }: { lead: Saved }) {
             ['Owner', <Assign key="o" value={r.ownerId} disabled={assign.isPending} onChange={(ownerId) => assign.mutate({ ids: [r.id], ownerId })} />],
           ]} />
         </Panel>
-        <div className="space-y-5"><ScoreCard record={r} /><Proof facts={r.facts} /></div>
-        <Contacts contacts={r.contacts} />
+        <div className="space-y-5"><ScoreCard record={r} /><Proof facts={r.facts} />{!isSimulated && <Suggestions record={r} />}</div>
+        <Contacts contacts={r.contacts} showOwner={!isSimulated} />
       </div>
       <div className="mt-5"><Timeline recordId={r.id} items={r.timeline} /></div>
     </>

@@ -1,5 +1,5 @@
 import { useQuery } from '@tanstack/react-query'
-import { Bell, ChevronsLeft, ChevronsRight, KeyRound, LogOut, Menu as MenuIcon, Plus, RotateCcw, Search as SearchIcon, UserCog } from 'lucide-react'
+import { Bell, ChevronsLeft, ChevronsRight, KeyRound, LogOut, Menu as MenuIcon, RotateCcw, Search as SearchIcon, UserCog } from 'lucide-react'
 import { Tooltip } from 'radix-ui'
 import { Suspense, useEffect, useRef, useState } from 'react'
 import { Link, NavLink, Outlet, useLocation, useNavigate } from 'react-router'
@@ -13,11 +13,14 @@ import { Menu, MenuContent, MenuItem, MenuLabel, MenuLine, MenuTrigger } from '@
 import { useAuth, useUser } from '@/features/auth/auth'
 import { useNotices, useSummary } from '@/features/home/api'
 import { api } from '@/lib/apiClient'
-import { isConnected, sourceOf } from '@/lib/config'
+import { isConnected, isSimulated, sourceOf } from '@/lib/config'
 import { useAction } from '@/lib/hooks'
-import { canOpen, nav, settingsItem, type NavItem } from '@/lib/roles'
+import { canOpen, FIRST_PAGE, nav, type NavItem } from '@/lib/roles'
 import { cn, dateTime } from '@/lib/utils'
 import type { Hit, Role } from '@/types/domain'
+
+/** With the real login, the demo data stays out of the top bar, so the two never mix. */
+const tools = !(isSimulated && isConnected)
 
 function Item({ item, count, small, onOpen }: { item: NavItem; count: number; small: boolean; onOpen?: () => void }) {
   const Icon = item.icon
@@ -51,10 +54,10 @@ function Sidebar({ small = false, onOpen }: { small?: boolean; onOpen?: () => vo
   const { role } = useUser()
   const badges = useSummary().data?.badges
   const show = (items: NavItem[]) => items.filter((i) => i.roles.includes(role))
-  const item = (i: NavItem) => <li key={i.path}><Item item={i} small={small} onOpen={onOpen} count={(!isConnected && i.badge && badges?.[i.badge]) || 0} /></li>
+  const item = (i: NavItem) => <li key={i.path}><Item item={i} small={small} onOpen={onOpen} count={(tools && i.badge && badges?.[i.badge]) || 0} /></li>
   return (
     <nav aria-label="Main menu" className="flex h-full flex-col gap-4 overflow-y-auto p-3 text-sidebar-text">
-      <Link to="/" onClick={onOpen} className={cn('flex h-9 items-center gap-2.5 px-1.5 font-semibold text-white outline-sidebar-text', small && 'justify-center')}>
+      <Link to={FIRST_PAGE} onClick={onOpen} className={cn('flex h-9 items-center gap-2.5 px-1.5 font-semibold text-white outline-sidebar-text', small && 'justify-center')}>
         <img src="/favicon.svg" alt="" className="size-7" /> {small ? <span className="sr-only">Metalit Sales</span> : 'Metalit Sales'}
       </Link>
       {nav.map((g, n) => show(g.items).length > 0 && (
@@ -63,7 +66,6 @@ function Sidebar({ small = false, onOpen }: { small?: boolean; onOpen?: () => vo
           <ul className="space-y-0.5">{show(g.items).map(item)}</ul>
         </div>
       ))}
-      {settingsItem.roles.includes(role) && <ul className="mt-auto">{item(settingsItem)}</ul>}
     </nav>
   )
 }
@@ -133,7 +135,7 @@ function UserMenu() {
   const { signOut, switchRole } = useAuth()
   const user = useUser()
   const go = useNavigate()
-  const change = (role: Role) => void switchRole?.(role).then(() => go('/'), (e: Error) => toast.error(e.message))
+  const change = (role: Role) => void switchRole?.(role).then(() => go(FIRST_PAGE), (e: Error) => toast.error(e.message))
   const reset = () => void api.post('/dev/reset').then(() => location.assign('/'))
   return (
     <Menu>
@@ -144,7 +146,7 @@ function UserMenu() {
       </MenuTrigger>
       <MenuContent>
         <div className="px-2.5 py-2"><p className="font-medium">{user.name}</p><p className="text-[13px] text-muted-foreground">{user.email}</p><p className="text-[13px] text-muted-foreground">{roleNames[user.role]}</p></div>
-        {import.meta.env.DEV && (
+        {import.meta.env.DEV && isSimulated && (
           <>
             <MenuLine /><MenuLabel>Development only</MenuLabel>
             {switchRole && (Object.keys(roleNames) as Role[]).filter((r) => r !== user.role).map((r) => <MenuItem key={r} onSelect={() => change(r)}><UserCog /> Switch to {roleNames[r]}</MenuItem>)}
@@ -160,7 +162,6 @@ function UserMenu() {
 }
 
 export function Layout() {
-  const { role } = useUser()
   const { pathname } = useLocation()
   const [small, setSmall] = useState(() => localStorage.getItem('metalit-sales:small') === '1')
   const [open, setOpen] = useState(false)
@@ -168,7 +169,7 @@ export function Layout() {
   useEffect(() => { localStorage.setItem('metalit-sales:small', small ? '1' : '0') }, [small])
   useEffect(() => { window.scrollTo(0, 0) }, [pathname])
   const source = sourceOf(pathname)
-  const title = [...nav.flatMap((g) => g.items), settingsItem].find((i) => i.path !== '/' && pathname.startsWith(i.path))?.label ?? (pathname.startsWith('/quotes') ? 'Quotes' : 'Home')
+  const title = nav.flatMap((g) => g.items).find((i) => i.path !== '/' && pathname.startsWith(i.path))?.label ?? (pathname.startsWith('/quotes') ? 'Quotes' : 'Home')
   return (
     <Tooltip.Provider delayDuration={200}>
       <a href="#content" className="sr-only focus:not-sr-only focus:fixed focus:left-3 focus:top-3 focus:z-50 focus:rounded-md focus:bg-card focus:px-3 focus:py-2">Skip to content</a>
@@ -180,13 +181,11 @@ export function Layout() {
           <Button variant="ghost" size="icon" className="lg:hidden" aria-label="Open menu" onClick={() => setOpen(true)}><MenuIcon /></Button>
           <Button variant="ghost" size="icon" className="hidden lg:inline-flex" aria-label={small ? 'Show menu names' : 'Hide menu names'} onClick={() => setSmall(!small)}>{small ? <ChevronsRight /> : <ChevronsLeft />}</Button>
           <span className="truncate font-medium">{title}</span>
-          <Badge tone={source === 'demo' ? 'info' : 'success'} className="shrink-0">{{ backend: 'Real data', engine: 'Live research', demo: 'Demo data' }[source]}</Badge>
-          {/* Search and notifications know only demo data, so they stay hidden beside real data. */}
-          {!isConnected && <div className="mx-auto hidden w-full max-w-md px-3 md:block"><Find /></div>}
-          <div className={cn('ml-auto flex items-center gap-1', !isConnected && 'md:ml-0')}>
-            {!isConnected && <Button variant="ghost" size="icon" className="md:hidden" aria-label="Search saved records" onClick={() => setFind(true)}><SearchIcon /></Button>}
-            {role !== 'support' && <Button variant="primary" asChild className="max-sm:hidden"><Link to="/research"><Plus aria-hidden /> New search</Link></Button>}
-            {!isConnected && <Notices />}<UserMenu />
+          <Badge tone={source === 'demo' ? 'info' : 'success'} className="shrink-0">{{ real: 'Real data', research: 'Live research', demo: 'Demo data' }[source]}</Badge>
+          {tools && <div className="mx-auto hidden w-full max-w-md px-3 md:block"><Find /></div>}
+          <div className={cn('ml-auto flex items-center gap-1', tools && 'md:ml-0')}>
+            {tools && <Button variant="ghost" size="icon" className="md:hidden" aria-label="Search saved records" onClick={() => setFind(true)}><SearchIcon /></Button>}
+            {tools && <Notices />}<UserMenu />
           </div>
         </header>
         <main id="content" tabIndex={-1} className="mx-auto w-full min-w-0 max-w-[1400px] flex-1 p-4 outline-none sm:p-6"><Suspense fallback={<Loading />}><Outlet /></Suspense></main>
